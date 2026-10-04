@@ -52,7 +52,8 @@ final class EarthOpticsGpuVerification {
                             && readback.get(3) == 1,
                     "Actual optical texture does not contain the analytic vertical density columns");
             require(GL11.glGetError() == GL11.GL_NO_ERROR, "Optical upload or readback left a GL error");
-            return "GPU optics: analytic RGBA32F columns; bound unpack PBO; alignment/row/skips/swap restored PASS";
+            return "GPU optics: analytic RGBA32F columns; bound unpack PBO; alignment/row/skips/swap restored PASS\n"
+                    + EarthAirGpuVerification.verify(texture);
         } finally {
             if (texture != 0) { TextureUtil.releaseTextureId(texture); }
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, savedUnpackBuffer);

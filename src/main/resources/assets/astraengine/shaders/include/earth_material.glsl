@@ -1,11 +1,11 @@
-// Earth materials inherit Minecraft display-color textures. Convert their response through the
-// same bounded inverse display shoulder before incident light is applied. This is a renderer-relative
-// material calibration, not physical reflectance; the opaque host world remains an LDR path.
+// Palette colors are display-encoded material proxies, not already shaded camera pixels.
+// Decode their bounded reflectance without undoing the display shoulder. The .90 ceiling
+// leaves bright snow reflective rather than emissive; this is not measured spectral albedo.
 vec3 earthMaterialResponse(vec3 displayColor) {
-    vec3 value = pow(clamp(displayColor, vec3(0.0), vec3(0.995)), vec3(2.2));
-    return min(value / max(0.001, 1.0 - max(value.r, max(value.g, value.b))), vec3(32.0));
+    return min(pow(clamp(displayColor, vec3(0.0), vec3(1.0)), vec3(2.2)), vec3(0.90));
 }
 
-// Neutral water/ice particles use the same material-white reference as a bright Earth surface.
-// It belongs to the scattering coefficients, before the shared stellar source, never to exposure.
-vec3 earthCloudMaterialResponse() { return earthMaterialResponse(vec3(0.90)); }
+// Neutral water/ice particles use bounded single-scattering reflectance. This coefficient
+// belongs to transport before shared incident irradiance, not to a cloud exposure or white boost.
+// The existing approximate multiple-scattering closure remains separate from this material bound.
+vec3 earthCloudMaterialResponse() { return vec3(0.95); }

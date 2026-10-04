@@ -7,16 +7,19 @@
   "samplers": [
     {
       "name": "Source"
+    },
+    {
+      "name": "ExposureState"
     }
   ],
   "uniforms": [
     {
-      "name": "SourceTexel",
+      "name": "TargetSize",
       "type": "float",
       "count": 2,
       "values": [
-        0.00078125,
-        0.001388888888888889
+        640,
+        360
       ]
     },
     {
@@ -33,6 +36,22 @@
       "count": 1,
       "values": [
         1
+      ]
+    },
+    {
+      "name": "Exposure",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "AutoExposure",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
       ]
     }
   ]

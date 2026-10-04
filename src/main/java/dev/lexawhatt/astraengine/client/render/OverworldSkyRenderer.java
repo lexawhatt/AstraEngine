@@ -32,8 +32,8 @@ import org.joml.Matrix4f;
  * Minecraft retains terrain, precipitation, fog setup, weather and the day/night clock.
  */
 public final class OverworldSkyRenderer implements AutoCloseable {
-    private final CelestialBloomPipeline bloom = new CelestialBloomPipeline("overworld");
-    private final AtmosphereVolumeRenderer volumes = new AtmosphereVolumeRenderer();
+    private final CelestialBloomPipeline bloom;
+    private final AtmosphereVolumeRenderer volumes;
     private static final float SOLAR_RADIUS_RATIO = (float) (695_700_000.0 / 149_598_000_000.0);
     private final SolarStateClient state;
     private final RenderOptions options;
@@ -42,9 +42,19 @@ public final class OverworldSkyRenderer implements AutoCloseable {
     private final EarthLandscapeRenderer landscape;
     private ShaderInstance shader;
     private boolean yieldedToShaderPack;
+    private java.util.function.Predicate<RenderLevelStageEvent> opaqueEarthSurface = event -> false;
 
     /** Uses the shared server-snapshot presentation and session-local environment controls. */
     public OverworldSkyRenderer(SolarStateClient state, RenderOptions options, SkyStateClient seasons, EarthStateClient earth) {
+        this(state, options, seasons, earth, null);
+    }
+
+    /** Shares one camera gain with the orbital transition and foreground cloud radiance. */
+    public OverworldSkyRenderer(SolarStateClient state, RenderOptions options, SkyStateClient seasons,
+                                EarthStateClient earth, CelestialExposure exposure) {
+        bloom = exposure == null ? new CelestialBloomPipeline("overworld")
+                : new CelestialBloomPipeline("overworld", exposure);
+        volumes = new AtmosphereVolumeRenderer(exposure);
         if (state == null || options == null || seasons == null) {
             throw new IllegalArgumentException("Sky services must not be null");
         }
@@ -52,7 +62,13 @@ public final class OverworldSkyRenderer implements AutoCloseable {
         this.options = options;
         this.seasons = seasons;
         this.earth = earth;
-        this.landscape = new EarthLandscapeRenderer(earth, seasons, state, options);
+        this.landscape = new EarthLandscapeRenderer(earth, seasons, state, options, volumes, exposure);
+    }
+
+    // Borrowed cache is owned/registered/closed only by CosmosRenderer, never by either ground pass.
+    void setEarthWeatherOwner(CosmosRenderer owner) {
+        landscape.setEarthWeatherOwner(owner);
+        volumes.setEarthWeatherOwner(owner);
     }
 
     /** Shares connection-owned generic planetary light with the existing distant geometry owner. */
@@ -77,8 +93,22 @@ public final class OverworldSkyRenderer implements AutoCloseable {
     @Override
     public void close() { bloom.close(); volumes.close(); landscape.close(); }
 
-    /** Adds the same geographic terrain beyond loaded chunks before host opaque rendering. */
-    public void renderDistant(RenderLevelStageEvent event) { landscape.render(event); }
+    /** Borrows same-event opaque Earth readiness from the existing flight renderer. Render thread only. */
+    public void setOpaqueEarthSurface(java.util.function.Predicate<RenderLevelStageEvent> ready) {
+        if (ready == null) { throw new IllegalArgumentException("Earth sky readiness is required"); }
+        opaqueEarthSurface = ready;
+    }
+
+    /** Adds geographic terrain unless the same event has a ready, fully opaque Earth replacement. */
+    public void renderDistant(RenderLevelStageEvent event) {
+        if (opaqueEarthSurface.test(event)) { landscape.suspendCoveredFrame(); return; }
+        landscape.render(event);
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY
+                && !RenderCompatibility.shaderPackActive() && !RenderCompatibility.shadowPass()) {
+            // Registered before RocketController: its later orbital mix already includes clouds.
+            volumes.landscape(landscape.depth());
+        }
+    }
 
     /** Shares distant geographic haze with host terrain without overriding fluid or shader-pack fog. */
     public void distantFog(net.neoforged.neoforge.client.event.ViewportEvent.RenderFog event) { landscape.fog(event); }
@@ -105,7 +135,7 @@ public final class OverworldSkyRenderer implements AutoCloseable {
             try (var saved = new FullscreenPass()) { volumes.close(); }
             return;
         }
-        volumes.world(landscape.depth());
+        volumes.world();
     }
 
     /** Whether the reload-owned program is usable; fog and lightmap can share the same fallback. */
@@ -148,8 +178,9 @@ public final class OverworldSkyRenderer implements AutoCloseable {
         var sun = seasons.toHostDirection(level, sample.sunDirection());
         var localProfile = seasons.localProfile(level);
         shader.safeGetUniform("SunDirection").set((float) sun.x(), (float) sun.y(), (float) sun.z());
-        shader.safeGetUniform("SunRadius").set((float) (SOLAR_RADIUS_RATIO
-                * localProfile.sunSizeMultiplier() / sample.orbitalDistanceAu()));
+        float physicalSunRadius = (float) (SOLAR_RADIUS_RATIO / sample.orbitalDistanceAu());
+        shader.safeGetUniform("SunPhysicalRadius").set(physicalSunRadius);
+        shader.safeGetUniform("SunRadius").set((float) (physicalSunRadius * localProfile.sunSizeMultiplier()));
         double latitude = Math.toRadians(localProfile.latitudeDegrees());
         double spin = sample.siderealAngleRadians();
         double sinSpin = Math.sin(spin);
@@ -196,7 +227,7 @@ public final class OverworldSkyRenderer implements AutoCloseable {
         var cloudFrame = earthChart == null ? null : earthChart.tangentFrame(position.x, position.z,
                 seasons.altitudeMeters(level, position.y));
         var earthClouds = earthChart == null ? null : EarthCloudUniforms.sample(level, partialTick, options, seasons,
-                visual.luminosity() + visual.flash() * .6f);
+                visual.luminosity());
         float night = 1 - (float) Math.clamp((sun.y() + 0.19) / 0.135, 0, 1);
         float moonlight = (float) Math.max(0, Math.cos(level.getMoonPhase() * Math.PI / 4))
                 * night * visual.luminosity();
@@ -210,6 +241,7 @@ public final class OverworldSkyRenderer implements AutoCloseable {
                 cloudFrame == null ? SpaceVector.ZERO : cloudFrame.originMeters().multiply(.001),
                 cloudFrame == null ? FlightOrientation.IDENTITY : cloudFrame.orientation(),
                 cloudFrame == null ? sun : cloudFrame.toBodyDirection(sun));
+        volumes.bindEarthSky(volumeFrame, shader);
         boolean volume = fluid == FogType.NONE && volumes.sky(volumeFrame, shader);
         shader.safeGetUniform("VolumeEnabled").set(volume ? 1 : 0);
         if (!bloom.render(shader, options, options.exposure())) {

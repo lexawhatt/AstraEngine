@@ -40,12 +40,17 @@ import org.lwjgl.opengl.GL33;
 
 /** One compiled diagnostic program, three frozen poses and reversed mode order; no production quality change. */
 final class EarthReliefCostScenario {
-    private static final ReliefCostShader.Mode[] ORDER = {
+    private static final ReliefCostShader.Mode[] COST_ORDER = {
             ReliefCostShader.Mode.REGISTERED, ReliefCostShader.Mode.FULL,
             ReliefCostShader.Mode.NOMINAL_SURFACE, ReliefCostShader.Mode.BACKGROUND_ONLY,
             ReliefCostShader.Mode.BACKGROUND_ONLY, ReliefCostShader.Mode.NOMINAL_SURFACE,
             ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.REGISTERED};
     private static final String[] POSES = {"disc-day", "100km-day-horizon", "100km-front"};
+    private final ReliefCostShader.Mode[] order;
+    private final boolean qualifyBounds;
+    private final boolean qualifySurface;
+    private final boolean qualifyAir;
+    private final boolean qualifyHealthySolar;
     private final Minecraft game = Minecraft.getInstance();
     private final dev.lexawhatt.astraengine.cosmos.CosmosSystem system = CosmosGenerator.sol();
     private final CloudStatus previousClouds = game.options.cloudStatus().get();
@@ -58,24 +63,57 @@ final class EarthReliefCostScenario {
     private final Consumer<RenderFrameEvent.Post> frames = event -> frame();
     private final ArrayDeque<Integer> queries = new ArrayDeque<>();
     private final List<Double> gpuMillis = new ArrayList<>(), frameMillis = new ArrayList<>();
-    private final StringBuilder evidence = new StringBuilder("Verification-only relief cost attribution; no accelerated production shader\n");
+    private final StringBuilder evidence = new StringBuilder("Relief cost and conservative-bound qualification; matched production and unaccelerated ray paths\n");
     private final long started = System.nanoTime();
     private CompletableFuture<?> pending = CompletableFuture.completedFuture(null);
     private CompletableFuture<FrozenClock> frozenClock;
     private CosmosRenderer renderer;
     private RenderOptions options;
     private ReliefCostShader diagnostic;
+    private HealthySolarShader healthySolar;
+    private HealthySolarShader fullSolar;
     private SpaceVector observer, expectedSun;
     private FlightOrientation orientation;
     private RuntimeException failure;
     private int stage, ticks, pose, mode;
     private long settledAt, measuringAt, previousFrame;
-    private boolean measuring, restored, previousAutomatic;
+    private boolean measuring, restored, previousAutomatic, surfaceVerified;
     private float previousExposure = 1;
     private float[] heldWeather;
     private int[] registeredPixels;
 
-    EarthReliefCostScenario() {
+    EarthReliefCostScenario() { this(false); }
+
+    EarthReliefCostScenario(boolean qualifyBounds) { this(qualifyBounds, false); }
+
+    EarthReliefCostScenario(boolean qualifyBounds, boolean qualifySurface) { this(qualifyBounds, qualifySurface, false); }
+
+    EarthReliefCostScenario(boolean qualifyBounds, boolean qualifySurface, boolean qualifyAir) {
+        this(qualifyBounds, qualifySurface, qualifyAir, false);
+    }
+
+    static EarthReliefCostScenario healthySolar() { return new EarthReliefCostScenario(false, false, false, true); }
+
+    private EarthReliefCostScenario(boolean qualifyBounds, boolean qualifySurface, boolean qualifyAir,
+                                    boolean qualifyHealthySolar) {
+        this.qualifyHealthySolar = qualifyHealthySolar;
+        this.qualifyBounds = qualifyBounds;
+        this.qualifySurface = qualifySurface;
+        this.qualifyAir = qualifyAir;
+        order = qualifyHealthySolar ? new ReliefCostShader.Mode[] {ReliefCostShader.Mode.REGISTERED,
+                ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.HEALTHY_SOLAR, ReliefCostShader.Mode.HEALTHY_SOLAR,
+                ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.REGISTERED} : qualifyAir ? new ReliefCostShader.Mode[] {ReliefCostShader.Mode.REGISTERED,
+                ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.RETAINED_AIR,
+                ReliefCostShader.Mode.RETAINED_AIR, ReliefCostShader.Mode.FULL,
+                ReliefCostShader.Mode.REGISTERED} : qualifySurface ? new ReliefCostShader.Mode[] {ReliefCostShader.Mode.REGISTERED,
+                ReliefCostShader.Mode.SURFACE_BASELINE, ReliefCostShader.Mode.SURFACE_SKY_ONLY,
+                ReliefCostShader.Mode.SURFACE_WATER_ONLY, ReliefCostShader.Mode.FULL,
+                ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.SURFACE_WATER_ONLY,
+                ReliefCostShader.Mode.SURFACE_SKY_ONLY, ReliefCostShader.Mode.SURFACE_BASELINE,
+                ReliefCostShader.Mode.REGISTERED} : qualifyBounds ? new ReliefCostShader.Mode[] {ReliefCostShader.Mode.REGISTERED,
+                ReliefCostShader.Mode.FULL, ReliefCostShader.Mode.UNACCELERATED,
+                ReliefCostShader.Mode.UNACCELERATED, ReliefCostShader.Mode.FULL,
+                ReliefCostShader.Mode.REGISTERED} : COST_ORDER;
         game.options.hideGui = true; game.options.fov().set(70); game.options.bobView().set(false);
         game.options.renderDistance().set(6); game.options.simulationDistance().set(5); game.options.broadcastOptions();
         game.options.framerateLimit().set(60);
@@ -91,7 +129,7 @@ final class EarthReliefCostScenario {
     }
 
     private boolean tickOwned() throws Exception {
-        require(System.nanoTime() - started < 480_000_000_000L, "Relief attribution timed out at " + stage + "/" + pose + "/" + mode);
+        require(System.nanoTime() - started < 780_000_000_000L, "Relief attribution timed out at " + stage + "/" + pose + "/" + mode);
         if (failure != null) { throw failure; }
         if (!pending.isDone()) { return false; }
         pending.join(); ticks++;
@@ -105,8 +143,15 @@ final class EarthReliefCostScenario {
             options = (RenderOptions) field(map.controller(), "options");
             map.onClose(); previousAutomatic = options.autoExposure(); previousExposure = options.exposure();
             options.setAutoExposure(false); options.setExposure(1); game.options.cloudStatus().set(CloudStatus.OFF);
-            diagnostic = new ReliefCostShader();
-            evidence.append(diagnostic.sourceHashes()).append(" dynamicSourceSubstitution=true\n");
+            if (qualifyHealthySolar) {
+                healthySolar = new HealthySolarShader(true);
+                fullSolar = new HealthySolarShader(false);
+                evidence.append(fullSolar.sourceHashes()).append(" fullSourceControl=true\n");
+                evidence.append(healthySolar.sourceHashes()).append(" healthySourceSpecialization=true\n");
+            } else {
+                diagnostic = new ReliefCostShader();
+                evidence.append(diagnostic.sourceHashes()).append(" dynamicSourceSubstitution=true\n");
+            }
             var server = game.getSingleplayerServer();
             pending = server.submit(() -> {
                 server.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
@@ -139,13 +184,24 @@ final class EarthReliefCostScenario {
         }
         if (stage == 3) {
             if (ticks < 100 || System.nanoTime() - settledAt < 5_000_000_000L || !ready()) { return false; }
+            if (qualifySurface && !surfaceVerified) {
+                evidence.append(EarthSurfaceGpuVerification.verify());
+                surfaceVerified = true;
+                // Numerical readback is deliberately outside every GPU/frame timing window.
+                settledAt = System.nanoTime(); ticks = 0; return false;
+            }
             clearQueries(); gpuMillis.clear(); frameMillis.clear(); previousFrame = 0;
-            measuringAt = System.nanoTime(); measuring = true; next(); return false;
+            measuringAt = System.nanoTime();
+            evidence.append("windowStart=").append(java.time.Instant.now()).append(" pose=").append(POSES[pose])
+                    .append(" mode=").append(order[mode]).append('\n');
+            measuring = true; next(); return false;
         }
         if (stage == 4) {
             if (System.nanoTime() - measuringAt < 4_000_000_000L) { return false; }
-            measuring = false; capture();
-            if (++mode == ORDER.length) {
+            measuring = false;
+            evidence.append("windowEnd=").append(java.time.Instant.now()).append('\n');
+            capture();
+            if (++mode == order.length) {
                 mode = 0;
                 if (++pose == POSES.length) {
                     Files.writeString(output().resolve("earth-relief-cost-results.txt"), evidence, StandardOpenOption.CREATE_NEW);
@@ -205,7 +261,7 @@ final class EarthReliefCostScenario {
     }
 
     private void render(RenderLevelStageEvent event) {
-        if (renderer == null || observer == null || orientation == null || diagnostic == null) { return; }
+        if (renderer == null || observer == null || orientation == null || diagnostic == null && healthySolar == null) { return; }
         var stage = RenderCompatibility.lateWorldPasses() ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
         if (event.getStage() != stage || RenderCompatibility.shadowPass()) { return; }
         int query = 0;
@@ -215,7 +271,15 @@ final class EarthReliefCostScenario {
                     && GL15.glGetQueryi(GL33.GL_TIME_ELAPSED, GL15.GL_CURRENT_QUERY) == 0) {
                 query = GL15.glGenQueries(); GL15.glBeginQuery(GL33.GL_TIME_ELAPSED, query);
             }
-            diagnostic.render(renderer, ORDER[mode], () -> renderer.render(event, system, observer, 0, 0, null, 0, 1));
+            if (order[mode] == ReliefCostShader.Mode.HEALTHY_SOLAR) {
+                healthySolar.render(renderer, () -> renderer.render(event, system, observer, 0, 0, null, 0, 1));
+            } else if (qualifyHealthySolar && order[mode] == ReliefCostShader.Mode.FULL) {
+                fullSolar.render(renderer, () -> renderer.render(event, system, observer, 0, 0, null, 0, 1));
+            } else if (order[mode] == ReliefCostShader.Mode.REGISTERED) {
+                renderer.render(event, system, observer, 0, 0, null, 0, 1);
+            } else {
+                diagnostic.render(renderer, order[mode], () -> renderer.render(event, system, observer, 0, 0, null, 0, 1));
+            }
         } catch (Exception exception) { failure = new IllegalStateException("Relief attribution render failed", exception); }
         finally { if (query != 0) { GL15.glEndQuery(GL33.GL_TIME_ELAPSED); queries.addLast(query); } }
     }
@@ -232,7 +296,7 @@ final class EarthReliefCostScenario {
 
     private void capture() throws Exception {
         collectQueries();
-        String name = POSES[pose] + "-" + mode + "-" + ORDER[mode].name().toLowerCase(Locale.ROOT);
+        String name = POSES[pose] + "-" + mode + "-" + order[mode].name().toLowerCase(Locale.ROOT);
         summarize(name, "presentedFrames", frameMillis); summarize(name, "cosmosGpu", gpuMillis);
         evidence.append(name).append(" pendingDiscarded=").append(queries.size()).append(" viewport=")
                 .append(game.getWindow().getWidth()).append('x').append(game.getWindow().getHeight())
@@ -248,15 +312,32 @@ final class EarthReliefCostScenario {
         require(Arrays.equals(heldWeather, weather), "Frozen source/weather uniforms changed across modes");
         require(cloud.get(0) == 0 && !options.autoExposure() && options.exposure() == 1,
                 "Attribution requires actual Clouds OFF and fixed exposure1");
-        if (ORDER[mode] != ReliefCostShader.Mode.REGISTERED) {
+        if (!qualifyHealthySolar && order[mode] != ReliefCostShader.Mode.REGISTERED) {
             require(shader.getUniform("VerificationReliefMode").getIntBuffer().get(0)
-                    == (ORDER[mode] == ReliefCostShader.Mode.NOMINAL_SURFACE ? 1 : 0), "Wrong actual shader diagnostic mode");
+                    == (order[mode] == ReliefCostShader.Mode.NOMINAL_SURFACE ? 1 : 0), "Wrong actual shader diagnostic mode");
         }
         int bodies = shader.getUniform("BodyCount").getIntBuffer().get(0);
-        require(ORDER[mode] == ReliefCostShader.Mode.BACKGROUND_ONLY ? bodies == 0 : bodies > 0, "Wrong actual body count");
+        require(order[mode] == ReliefCostShader.Mode.BACKGROUND_ONLY ? bodies == 0 : bodies > 0, "Wrong actual body count");
         require(shader.getUniform("LensIndex").getIntBuffer().get(0) < 0, "Background comparison must not alter lens selection");
         require(shader.getUniform("SurfaceHorizon").getFloatBuffer().get(3) == 0,
                 "BodyCount0 must not retain a ground-only SurfaceHorizon overlay");
+        if (qualifySurface && order[mode] != ReliefCostShader.Mode.REGISTERED) {
+            int sky = order[mode] == ReliefCostShader.Mode.SURFACE_BASELINE
+                    || order[mode] == ReliefCostShader.Mode.SURFACE_WATER_ONLY ? 0 : 1;
+            int water = order[mode] == ReliefCostShader.Mode.SURFACE_BASELINE
+                    || order[mode] == ReliefCostShader.Mode.SURFACE_SKY_ONLY ? 0 : 1;
+            require(shader.getUniform("VerificationEarthSky").getIntBuffer().get(0) == sky
+                    && shader.getUniform("VerificationEarthWater").getIntBuffer().get(0) == water,
+                    "Actual Earth lighting toggles differ from the requested independent comparison");
+            evidence.append(name).append(" earthSky=").append(sky).append(" earthWater=").append(water).append('\n');
+        }
+        if (qualifyAir && order[mode] != ReliefCostShader.Mode.REGISTERED) {
+            int retained = order[mode] == ReliefCostShader.Mode.RETAINED_AIR ? 1 : 0;
+            require(shader.getUniform("VerificationRetainedAir").getIntBuffer().get(0) == retained,
+                    "Actual atmospheric integration toggle differs from the isolated comparison");
+            evidence.append(name).append(" retainedMidpointAir=").append(retained)
+                    .append(" sameCoefficientsLutSourceSurface=true\n");
+        }
         evidence.append(name).append(" surfaceHorizon=0 sameCompiledDiagnostic=true\n");
         evidence.append(name).append(" bodyCount=").append(bodies).append(" frozenWeatherExact=true cloudsOff=true\n");
         try (var image = Screenshot.takeScreenshot(game.getMainRenderTarget())) {
@@ -266,7 +347,9 @@ final class EarthReliefCostScenario {
                 for (int y = 0; y < image.getHeight(); y++) {
                     for (int x = 0; x < image.getWidth(); x++) { registeredPixels[y * image.getWidth() + x] = image.getPixelRGBA(x, y); }
                 }
-            } else if (ORDER[mode] == ReliefCostShader.Mode.FULL || ORDER[mode] == ReliefCostShader.Mode.REGISTERED) {
+            } else if (order[mode] == ReliefCostShader.Mode.FULL || order[mode] == ReliefCostShader.Mode.REGISTERED
+                    || order[mode] == ReliefCostShader.Mode.UNACCELERATED
+                    || order[mode] == ReliefCostShader.Mode.HEALTHY_SOLAR) {
                 long total = 0; int maximum = 0, overOne = 0, count = registeredPixels.length * 3;
                 for (int y = 0; y < image.getHeight(); y++) {
                     for (int x = 0; x < image.getWidth(); x++) {
@@ -285,11 +368,17 @@ final class EarthReliefCostScenario {
             }
         }
         require(GL11.glGetError() == GL11.GL_NO_ERROR, "Relief attribution left a GL error");
+        if (qualifyBounds && mode == 0) {
+            if (pose == 0) { evidence.append(ContinentalBoundsUploadVerification.verify()); }
+            evidence.append(EarthReliefBoundsVerification.verify(shader, output(), POSES[pose]));
+            if (pose == 2) { evidence.append(EarthReliefBoundsVerification.verifyObserved(shader, output())); }
+        }
         Files.writeString(output().resolve("earth-relief-cost-progress.txt"), evidence);
     }
 
     private ShaderInstance activeShader() throws ReflectiveOperationException {
-        return ORDER[mode] == ReliefCostShader.Mode.REGISTERED ? (ShaderInstance) field(renderer, "shader") : diagnostic;
+        return order[mode] == ReliefCostShader.Mode.REGISTERED ? (ShaderInstance) field(renderer, "shader")
+                : order[mode] == ReliefCostShader.Mode.HEALTHY_SOLAR ? healthySolar : qualifyHealthySolar ? fullSolar : diagnostic;
     }
 
     private void summarize(String name, String metric, List<Double> data) {
@@ -314,6 +403,8 @@ final class EarthReliefCostScenario {
         if (options != null) { options.setAutoExposure(previousAutomatic); options.setExposure(previousExposure); }
         game.options.cloudStatus().set(previousClouds);
         if (diagnostic != null) { diagnostic.close(); diagnostic = null; }
+        if (healthySolar != null) { healthySolar.close(); healthySolar = null; }
+        if (fullSolar != null) { fullSolar.close(); fullSolar = null; }
         if (frozenClock != null && frozenClock.isDone() && !frozenClock.isCompletedExceptionally()) {
             var server = game.getSingleplayerServer();
             if (server != null) { server.execute(() -> server.tickRateManager().setFrozen(frozenClock.join().previous())); }

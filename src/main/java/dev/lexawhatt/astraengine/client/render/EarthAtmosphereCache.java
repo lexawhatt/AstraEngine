@@ -55,6 +55,9 @@ final class EarthAtmosphereCache implements AutoCloseable {
         }
     }
 
+    /** Render-thread readiness of the current immutable radius request; no stale-radius reuse. */
+    boolean readyFor(double radiusKm) { return texture != 0 && this.radiusKm == radiusKm; }
+
     /** Binds readiness every frame. The shader uses a bounded direct-column fallback until the texture is ready. */
     void bind(ShaderInstance shader) {
         shader.safeGetUniform("EarthOpticsReady").set(texture == 0 ? 0 : 1);

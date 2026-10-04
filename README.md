@@ -96,6 +96,11 @@ transport and a shared geographic cloud field. Ground and orbital clouds follow
 the same Earth weather. Optional `/astra-render auto-exposure true` meters the
 complete celestial scene; fixed exposure remains the default.
 
+Planetary rendering is still under development. Celestial HDR storage, bloom and
+exposure are implemented, while photographic appearance and near-orbit performance
+remain unfinished. Cloud-heavy scenes do not yet meet the 45-60 FPS target on the
+current laptop test setup. See the [rendering pipeline and limits](docs/RENDERING.md).
+
 New Astra Earth worlds use cave v2: narrower passages follow folded bedding and
 fractures, with occasional junction rooms and shafts, up to 1.2 km beneath the
 local terrain. Seabeds remain protected and dry entrances occur where passages reach the surface.
@@ -138,6 +143,11 @@ come from NASA tables; initial orbital phases and planetary surfaces are artisti
 - **Mouse wheel** or **+ / −**: speed ×/÷1.5; **B**: stop.
 - **M**: map and **Approach body**, with smooth alignment and a decelerating
   approach; **B** or the map's **Cancel approach** button cancels it.
+- **K**: camera controls over the live view. Choose Auto or Manual exposure,
+  adjust exposure in half-stop steps, and toggle bloom, the reticle and object info.
+  **K / Escape** returns to flight; **F1** hides the flight instruments.
+- Maps use compact panels with a searchable object list, selection details and
+  Grid / Labels controls. The atlas shows region positions in each galaxy's plane.
 - On the map: **MMB drag** pans, **Wheel** zooms at the cursor, **F** focuses the
   selected object, and **Home** resets the view. Select **Moon** and press **F**
   to inspect the Earth-Moon pair; **Approach body** also works for satellites.

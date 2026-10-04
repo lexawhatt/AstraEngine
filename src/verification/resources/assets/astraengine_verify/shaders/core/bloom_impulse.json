@@ -1,0 +1,30 @@
+{
+  "vertex": "astraengine_verify:bloom_impulse",
+  "fragment": "astraengine_verify:bloom_impulse",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "ProbePoint",
+      "type": "float",
+      "count": 2,
+      "values": [
+        256,
+        256
+      ]
+    },
+    {
+      "name": "ProbeColor",
+      "type": "float",
+      "count": 4,
+      "values": [
+        1.5,
+        0.6,
+        0.15,
+        1
+      ]
+    }
+  ]
+}

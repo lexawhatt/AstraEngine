@@ -1,0 +1,86 @@
+{
+  "vertex": "astraengine:space",
+  "fragment": "astraengine:earth_weather_cache",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "CloudNoise"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "EarthWeatherCenter",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        1,
+        0.118
+      ]
+    },
+    {
+      "name": "EarthWeatherEast",
+      "type": "float",
+      "count": 3,
+      "values": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "EarthWeatherNorth",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "EarthWeatherFootprints",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        4,
+        16,
+        64
+      ]
+    },
+    {
+      "name": "EarthWeatherResolution",
+      "type": "float",
+      "count": 1,
+      "values": [
+        512
+      ]
+    },
+    {
+      "name": "CloudPlanet",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        0,
+        6371
+      ]
+    },
+    {
+      "name": "CloudNoiseLayout",
+      "type": "float",
+      "count": 4,
+      "values": [
+        64,
+        66,
+        528,
+        8
+      ]
+    }
+  ]
+}

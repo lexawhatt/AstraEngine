@@ -13,6 +13,7 @@ public final class EarthBoundaryClient {
     private final EarthStateClient earth;
     private EarthBoundarySnapshot current;
     private long revision;
+    private boolean currentFromSpacePreview;
     private dev.lexawhatt.astraengine.network.SpaceBoundaryPreviewPayload preview;
 
     /** Requires this connection's server-authored Earth binding. Does not register callbacks or own a world. */
@@ -27,6 +28,7 @@ public final class EarthBoundaryClient {
         var snapshot = event.payload().snapshot();
         if (snapshot.revision() <= revision || !earth.reference(snapshot.source().dimensionId()).map(snapshot.source()::equals).orElse(false)) { return; }
         revision = snapshot.revision();
+        currentFromSpacePreview = false;
         current = snapshot.sections().isEmpty() ? null : snapshot;
     }
 
@@ -69,7 +71,7 @@ public final class EarthBoundaryClient {
             access.astra$handoff().prepare(payload, null);
         } else if (preview != null && preview.snapshot().revision() == payload.revision()) {
             access.astra$handoff().prepare(payload, preview.snapshot());
-            current = preview.snapshot(); preview = null;
+            current = preview.snapshot(); currentFromSpacePreview = true; preview = null;
         }
     }
 
@@ -86,6 +88,16 @@ public final class EarthBoundaryClient {
         return current.visibleFrom(chart, feet) ? Optional.of(current) : Optional.empty();
     }
 
+    /**
+     * Revision eligible for the ordinary chart-traversal acknowledgement, or zero. Main client thread only.
+     * Transferred space previews retain render/collision data, but their independent revision namespace must
+     * never consume an acknowledgement for a later ordinary boundary observation with the same number.
+     */
+    public long traversalRevision() {
+        requireThread();
+        return current == null || currentFromSpacePreview ? 0 : current.revision();
+    }
+
     /** Retires spatially obsolete data; adjacent-chart handoffs may retain the same immutable section observations. */
     public void tick(ClientTickEvent.Post event) {
         var game = Minecraft.getInstance();
@@ -97,7 +109,7 @@ public final class EarthBoundaryClient {
     }
 
     /** Discards the complete connection context, including revision ownership. No saved world data is touched. */
-    public void logout(ClientPlayerNetworkEvent.LoggingOut event) { requireThread(); current = null; preview = null; revision = 0; }
+    public void logout(ClientPlayerNetworkEvent.LoggingOut event) { requireThread(); current = null; preview = null; revision = 0; currentFromSpacePreview = false; }
 
     private static void requireThread() {
         if (!Minecraft.getInstance().isSameThread()) { throw new IllegalStateException("Boundary observations require the main client thread"); }

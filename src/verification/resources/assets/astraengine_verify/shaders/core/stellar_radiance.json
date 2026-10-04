@@ -1,0 +1,43 @@
+{
+  "vertex": "astraengine_verify:stellar_radiance",
+  "fragment": "astraengine_verify:stellar_radiance",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "PixelAngle",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.001
+      ]
+    },
+    {
+      "name": "AngularExtent",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.032
+      ]
+    },
+    {
+      "name": "Irradiance",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1e-09
+      ]
+    },
+    {
+      "name": "PointOffset",
+      "type": "float",
+      "count": 2,
+      "values": [
+        0,
+        0
+      ]
+    }
+  ]
+}

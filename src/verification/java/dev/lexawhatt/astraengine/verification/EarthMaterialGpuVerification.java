@@ -153,12 +153,13 @@ final class EarthMaterialGpuVerification {
                 shader.setSampler(mapNames[level], maps[level]);
             }
             String lazyReport = verifyLazySelection(shader, inputMagnitude);
+            String responseReport = verifyMaterialResponse(shader);
             require(GL11.glGetError() == GL11.GL_NO_ERROR, "Material GPU probe left a GL error");
             return String.format(Locale.ROOT,
                     "GPU material filter: %d RGBA comparisons, desert/jungle and ice/liquid corners; "
                             + "max material error=%.9f, unchanged field error=%.9f; "
-                            + "%s%n",
-                    comparisons, maximumMaterialError, maximumFieldError, lazyReport);
+                            + "%s; %s%n",
+                    comparisons, maximumMaterialError, maximumFieldError, lazyReport, responseReport);
         } finally {
             if (framebuffer != 0) { GL30.glDeleteFramebuffers(framebuffer); }
             if (source != 0) { TextureUtil.releaseTextureId(source); }
@@ -168,6 +169,45 @@ final class EarthMaterialGpuVerification {
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             for (int i = 0; i < parameters.length; i++) { GL11.glPixelStorei(parameters[i], previous[i]); }
         }
+    }
+
+    private static String verifyMaterialResponse(ShaderInstance shader) {
+        List<SpaceVector> colors = new ArrayList<>(EarthSurfacePalette.DEFAULT.colors());
+        colors.addAll(List.of(SpaceVector.ZERO, new SpaceVector(.9, .9, .9),
+                new SpaceVector(.9, .05, .02), new SpaceVector(.05, .9, .02),
+                new SpaceVector(.02, .05, .9), new SpaceVector(.995, .3, -.1),
+                new SpaceVector(1.2, 1, .98), new SpaceVector(.0001, .001, .01)));
+        double maximumResponseError = 0, maximumDisplayError = 0;
+        double cloud = .95f;
+        try (var stack = MemoryStack.stackPush()) {
+            var pixel = stack.mallocFloat(4);
+            for (SpaceVector color : colors) {
+                vector(shader, "ProbeDirection", color);
+                double[] components = {(float) color.x(), (float) color.y(), (float) color.z()};
+                for (int mode : new int[] {4, 5}) {
+                    shader.safeGetUniform("ProbeMode").set(mode);
+                    FullscreenPass.draw(shader);
+                    GL11.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, pixel);
+                    for (int channel = 0; channel < 3; channel++) {
+                        double linear = Math.pow(Math.clamp(components[channel], 0, 1), 2.2);
+                        double response = Math.min(.90f, linear);
+                        double expected = mode == 4 ? response : Math.pow(response / (1 + response), 1 / 2.2);
+                        double error = Math.abs(pixel.get(channel) - expected);
+                        require(Float.isFinite(pixel.get(channel)) && error < (mode == 4 ? .00015 : .000003),
+                                "Earth material/display response mismatch: color=" + color + " mode=" + mode
+                                        + " channel=" + channel + " expected=" + expected + " actual=" + pixel.get(channel));
+                        if (mode == 4) { maximumResponseError = Math.max(maximumResponseError, error); }
+                        else { maximumDisplayError = Math.max(maximumDisplayError, error); }
+                    }
+                    require(mode != 4 || Math.abs(pixel.get(3) - cloud) < .00002,
+                            "Neutral cloud material reference changed with the color display shoulder");
+                }
+            }
+        }
+        return String.format(Locale.ROOT,
+                "%d actual palette/saturated/dark/clamped GPU response and unit-light display mappings; "
+                        + "response max error=%.9f, display max error=%.9f, bounded terrain/cloud reflectance PASS",
+                colors.size(), maximumResponseError, maximumDisplayError);
     }
 
     private static String verifyLazySelection(ShaderInstance shader, double[][] inputMagnitude) {

@@ -8,8 +8,9 @@ const vec3 EARTH_MIE_EXTINCTION = vec3(0.0032);
 const vec3 EARTH_OZONE = vec3(0.00065, 0.00188, 0.00008);
 const float EARTH_SHELL_KM = 80.0;
 const float EARTH_PI = 3.141592653589793;
-// Shared renderer-relative incident irradiance. Host display-calibrated material
-// response uses E/pi; normalized atmosphere/cloud phases consume the same E.
+// Shared renderer-relative incident irradiance, normalized to approximately pi at source=1.
+// Bounded diffuse reflectance uses E/pi; normalized atmosphere/cloud phases consume the same E.
+// These relative units are not calibrated watts, camera ISO or measured terrestrial albedo.
 const float EARTH_REFERENCE_IRRADIANCE = EARTH_PI * (1.35 / 1.354);
 float earthIncidentIrradiance(float relativeSolarSource) {
     return max(0.0, relativeSolarSource) * EARTH_REFERENCE_IRRADIANCE;
@@ -162,23 +163,67 @@ vec3 earthAirScattering(vec3 origin, vec3 ray, float radius, vec3 sunlight,
     float rayleighPhase = 0.0596831 * (1.0 + mu * mu);
     float g = 0.76;
     float miePhase = 0.07957747 * (1.0 - g * g) / pow(max(0.001, 1.0 + g * g - 2.0 * g * mu), 1.5);
+    // Bounded source-coordinate partition: Sun tangent-height landmarks, not optical clipping.
+    // These are the surface, aerosol/Rayleigh scale heights, and ozone peak/top.
+    // At most ten extra cuts plus the requested view intervals; two coupled samples
+    // per segment give a strict52-evaluation maximum. Coefficients and source are
+    // evaluated together, then positive half-cell transport preserves optical mass.
+    float sourceHeights[5] = float[5](0.0, 1.2, 8.0, 25.0, 40.0);
+    float sourceCuts[10];
+    int sourceCount = 0;
+    float solarOrigin = dot(origin, sunlight), solarDirection = dot(ray, sunlight);
+    vec3 sourcePerpendicular = origin - sunlight * solarOrigin;
+    vec3 rayPerpendicular = ray - sunlight * solarDirection;
+    float qa = dot(rayPerpendicular, rayPerpendicular);
+    float qb = dot(sourcePerpendicular, rayPerpendicular);
+    float sourceDistance = length(sourcePerpendicular);
+    if (qa > 1e-12) {
+        for (int heightIndex = 0; heightIndex < 5; heightIndex++) {
+            float levelRadius = radius + sourceHeights[heightIndex];
+            float qc = (sourceDistance - levelRadius) * (sourceDistance + levelRadius);
+            float determinant = qb * qb - qa * qc;
+            if (determinant > 0.0) {
+                float root = sqrt(determinant);
+                for (int side = 0; side < 2; side++) {
+                    float cut = (-qb + (side == 0 ? -root : root)) / qa;
+                    if (cut > start && cut < finish && solarOrigin + cut * solarDirection < 0.0) {
+                        sourceCuts[sourceCount++] = cut;
+                    }
+                }
+            }
+        }
+    }
     vec3 scattering = vec3(0.0);
     for (int i = 0; i < 16; i++) {
         if (i >= steps) { break; }
         float a = earthRaySample(float(i) / float(steps), start, finish, closest);
         float b = earthRaySample(float(i + 1) / float(steps), start, finish, closest);
-        vec3 position = origin + ray * ((a + b) * 0.5);
-        vec3 density = earthAirDensity(max(0.0, length(position) - radius));
-        vec3 extinction = EARTH_RAYLEIGH * density.x + EARTH_MIE_EXTINCTION * density.y + EARTH_OZONE * density.z;
-        vec3 stepTransmission = exp(-extinction * (b - a));
-        vec3 direct = relativeSource > 0.0
-                ? earthSunTransmission(position, radius, sunlight, sunRadius) * earthIncidentIrradiance(relativeSource)
-                : vec3(0.0);
-        // Aerosol single-scattering albedo0.9; normalized phases use the shared source exactly once.
-        vec3 source = (EARTH_RAYLEIGH * density.x * rayleighPhase
-                + EARTH_MIE_EXTINCTION * (0.9 * density.y * miePhase)) * direct;
-        scattering += transmission * source * (vec3(1.0) - stepTransmission) / max(extinction, vec3(1e-7));
-        transmission *= stepTransmission;
+        float segmentStart = a;
+        for (int segment = 0; segment < 11; segment++) {
+            float segmentEnd = b;
+            for (int cutIndex = 0; cutIndex < 10; cutIndex++) {
+                if (cutIndex >= sourceCount) { break; }
+                float cut = sourceCuts[cutIndex];
+                if (cut > segmentStart && cut < segmentEnd) { segmentEnd = cut; }
+            }
+            for (int sampleIndex = 0; sampleIndex < 2; sampleIndex++) {
+                float node = sampleIndex == 0 ? 0.21132486540518713 : 0.7886751345948129;
+                vec3 position = origin + ray * (segmentStart + (segmentEnd - segmentStart) * node);
+                vec3 density = earthAirDensity(max(0.0, length(position) - radius));
+                vec3 extinction = EARTH_RAYLEIGH * density.x + EARTH_MIE_EXTINCTION * density.y + EARTH_OZONE * density.z;
+                vec3 stepTransmission = exp(-extinction * ((segmentEnd - segmentStart) * 0.5));
+                vec3 direct = relativeSource > 0.0
+                        ? earthSunTransmission(position, radius, sunlight, sunRadius) * earthIncidentIrradiance(relativeSource)
+                        : vec3(0.0);
+                // Aerosol single-scattering albedo0.9; normalized phases use the shared source exactly once.
+                vec3 source = (EARTH_RAYLEIGH * density.x * rayleighPhase
+                        + EARTH_MIE_EXTINCTION * (0.9 * density.y * miePhase)) * direct;
+                scattering += transmission * source * (vec3(1.0) - stepTransmission) / max(extinction, vec3(1e-7));
+                transmission *= stepTransmission;
+            }
+            if (segmentEnd >= b) { break; }
+            segmentStart = segmentEnd;
+        }
     }
     return scattering;
 }

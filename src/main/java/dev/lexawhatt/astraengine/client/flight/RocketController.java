@@ -77,12 +77,13 @@ import org.lwjgl.glfw.GLFW;
 /** Client presentation/input for authoritative virtual flight; no world or celestial state is mutated here. */
 public final class RocketController {
     private final Minecraft minecraft = Minecraft.getInstance();
-    private final CosmosRenderer renderer = new CosmosRenderer();
+    private final CosmosRenderer renderer;
     private final RenderOptions options;
     private final SolarStateClient solar;
     private final SurfaceStateClient surface = new SurfaceStateClient();
     private final KeyMapping toggle = key("toggle", GLFW.GLFW_KEY_R);
     private final KeyMapping map = key("map", GLFW.GLFW_KEY_M);
+    private final KeyMapping controls = key("controls", GLFW.GLFW_KEY_K);
     private final KeyMapping scan = key("scan", GLFW.GLFW_KEY_C);
     private final KeyMapping brake = key("brake", GLFW.GLFW_KEY_B);
     private final KeyMapping land = key("land", GLFW.GLFW_KEY_L);
@@ -123,6 +124,8 @@ public final class RocketController {
     private double pendingSpeedSteps;
     private int speedActionTicks;
     private float smoothing = 0.35f;
+    private boolean showReticle = true;
+    private boolean showFlightInfo = true;
     private boolean mapRequested;
     private boolean atlasRequested;
     private boolean wasActive;
@@ -137,6 +140,13 @@ public final class RocketController {
 
     /** Shares visual quality controls with the existing renderer, keeping independent flight ownership. */
     public RocketController(RenderOptions options, SolarStateClient solar, EarthStateClient earth) {
+        this(options, solar, earth, null);
+    }
+
+    /** Borrows the normal client's celestial camera while retaining server-owned flight state. */
+    public RocketController(RenderOptions options, SolarStateClient solar, EarthStateClient earth,
+                            dev.lexawhatt.astraengine.client.render.CelestialExposure exposure) {
+        renderer = exposure == null ? new CosmosRenderer() : new CosmosRenderer(exposure);
         if (earth == null) { throw new IllegalArgumentException("Earth connection owner is required"); }
         this.earth = earth;
         this.options = options; this.solar = solar; renderer.setBloomOptions(options);
@@ -155,10 +165,20 @@ public final class RocketController {
     /** Shares source-Earth weather and calendar with ground rendering, retaining no separate atmospheric clock. */
     public void setSkyState(dev.lexawhatt.astraengine.client.sky.SkyStateClient sky) { renderer.setSkyState(sky); }
 
+    /** Connects the existing surface renderer to the flight renderer's owned weather resources. */
+    public void shareEarthWeatherWith(dev.lexawhatt.astraengine.client.render.OverworldSkyRenderer sky) {
+        renderer.shareEarthWeatherWith(sky);
+    }
+
+    /** Starts the bounded presentation cache work interval; no authoritative or weather time is advanced. */
+    public void beginRenderFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) {
+        renderer.beginWeatherFrame();
+    }
+
     public void registerKeys(RegisterKeyMappingsEvent event) {
         event.register(toggle); event.register(map); event.register(scan); event.register(brake);
         event.register(rollLeft); event.register(rollRight); event.register(faster); event.register(slower);
-        event.register(land);
+        event.register(land); event.register(controls);
     }
 
     /** Shared connection-scoped surface context for the registered fixed-dimension effects. */
@@ -224,7 +244,7 @@ public final class RocketController {
         previousOrbitalSeconds = resetView || calendarRebase ? incoming.orbitalSeconds() : currentView.orbitalSeconds();
         previousEarthOrientation = resetView || calendarRebase ? incoming.earthOrientation() : currentView.earthOrientation();
         snapshot = incoming;
-        if (resetView || !incoming.active()) { renderedView = null; }
+        if (resetView || !incoming.active()) { renderedView = null; viewProjection = null; }
         if (incoming.systemId().equals(targetSystem)) { targetSystem = ""; }
         receivedAt = System.nanoTime();
         if (relocated || !incoming.active() || incoming.approaching()) { finishingGuidance = false; }
@@ -356,6 +376,54 @@ public final class RocketController {
     public ExplorationPayload snapshot() { return snapshot; }
     public float smoothing() { return smoothing; }
     public float exposure() { return options.exposure(); }
+    /** Shared session camera mode; the underlying celestial scene remains HDR in either mode. */
+    public boolean automaticExposure() { return options.autoExposure(); }
+    /** Applies a client-only camera mode without modifying celestial or navigation state. */
+    public void setAutomaticExposure(boolean automatic) { options.setAutoExposure(automatic); }
+    /** Opens a non-pausing screen on the client thread; Minecraft releases/reclaims the mouse normally. */
+    public void openControls() {
+        if (minecraft.player != null && snapshot != null) { minecraft.setScreen(new FlightControlsScreen(this)); }
+    }
+    void adjustExposure(double stops) {
+        options.setExposure((float) Math.clamp(exposure() * Math.pow(2, stops), 0.1, 4.0));
+    }
+    void resetExposure() { options.setExposure(1); }
+    boolean cameraBloom() { return options.bloom(); }
+    void toggleCameraBloom() { options.setBloom(!options.bloom()); }
+    boolean showReticle() { return showReticle; }
+    void toggleReticle() { showReticle = !showReticle; }
+    boolean showFlightInfo() { return showFlightInfo; }
+    void toggleFlightInfo() { showFlightInfo = !showFlightInfo; }
+    Component mapKey() { return map.getTranslatedKeyMessage(); }
+    Component controlsKey() { return controls.getTranslatedKeyMessage(); }
+    boolean controlsKeyMatches(int keyCode, int scanCode) { return controls.matches(keyCode, scanCode); }
+    Component brakeKey() { return brake.getTranslatedKeyMessage(); }
+
+    record HudTarget(Component name, Component kind, double distanceMeters, double diameterMeters) {}
+
+    HudTarget hudTarget() {
+        View display = renderedView == null ? view() : renderedView;
+        if (!targetSystem.isEmpty() && snapshot != null && snapshot.discoveredSystems().contains(targetSystem)) {
+            var system = system(targetSystem);
+            double distance = system.galaxyPosition().subtract(currentSystem().galaxyPosition())
+                    .multiply(CosmosGenerator.LIGHT_YEAR).subtract(display.position()).length();
+            return new HudTarget(Component.literal(system.name()), FlightHud.text("system"), distance, 0);
+        }
+        if (targetGalaxy && !galaxyAtlas.isEmpty()) {
+            var galaxy = galaxyAtlas.get(targetGalaxyIndex);
+            return new HudTarget(Component.literal(galaxy.name()), FlightHud.text("galaxy"),
+                    galaxyCenterRelative(display.position()).length(), galaxy.radiusLightYears() * 2 * CosmosGenerator.LIGHT_YEAR);
+        }
+        var body = currentSystem().bodies().stream().filter(value -> value.id().equals(targetBody)).findFirst();
+        if (body.isPresent()) {
+            var selected = body.get();
+            return new HudTarget(Component.literal(selected.name()),
+                    FlightHud.text("kind." + selected.kind().name().toLowerCase(Locale.ROOT)),
+                    currentSystem().positionAt(selected, display.orbitalSeconds()).distance(display.position()),
+                    selected.radiusMeters() * 2);
+        }
+        return new HudTarget(Component.literal(currentSystem().name()), FlightHud.text("system"), 0, 0);
+    }
     public float yaw() { return orientation().yaw(); }
     public float pitch() { return orientation().pitch(); }
     public float roll() { return orientation().roll(); }
@@ -417,11 +485,13 @@ public final class RocketController {
         return currentSystem().galaxyPosition().add(visualPosition().multiply(1 / CosmosGenerator.LIGHT_YEAR));
     }
 
-    private SpaceVector galaxyCenterRelative() {
+    private SpaceVector galaxyCenterRelative() { return galaxyCenterRelative(visualPosition()); }
+
+    private SpaceVector galaxyCenterRelative(SpaceVector observer) {
         SpaceVector center = galaxyAtlas.isEmpty() ? UniverseGenerator.MILKY_WAY_CENTER_LIGHT_YEARS
                 : galaxyAtlas.get(targetGalaxyIndex).centerLightYears();
         return center.subtract(currentSystem().galaxyPosition())
-                .multiply(CosmosGenerator.LIGHT_YEAR).subtract(visualPosition());
+                .multiply(CosmosGenerator.LIGHT_YEAR).subtract(observer);
     }
 
     /** Aims toward a charted system for manual flight. It neither starts movement nor grants a visit. */
@@ -496,7 +566,7 @@ public final class RocketController {
                 previousOrbitalSeconds * (1 - factor) + snapshot.orbitalSeconds() * factor, rotation);
     }
 
-    /** Last actual flight sky draw, for matching overlays; null before first draw or after disconnect. Client thread only. */
+    /** Last displayed navigation frame, including physical chart cameras; null before a frame or after disconnect. */
     public View renderedView() { return renderedView; }
     /** Occupied presentation seconds; paired position/time consumers should capture {@link #view()} once. */
     public double timeSeconds() { return view().timeSeconds(); }
@@ -551,6 +621,7 @@ public final class RocketController {
             if (active() && minecraft.screen == null) { action(FlightActionPayload.Action.LAND_BODY, targetBody); }
         }
         while (map.consumeClick()) { if (minecraft.screen == null) { mapRequested = true; } }
+        while (controls.consumeClick()) { if (active() && minecraft.screen == null) { openControls(); } }
         while (scan.consumeClick()) { if (minecraft.screen == null) { action(FlightActionPayload.Action.SCAN, ""); } }
         while (faster.consumeClick()) { if (active() && controlsAvailable()) { pendingSpeedSteps = Math.min(16, pendingSpeedSteps + 1); } }
         while (slower.consumeClick()) { if (active() && controlsAvailable()) { pendingSpeedSteps = Math.max(-16, pendingSpeedSteps - 1); } }
@@ -730,21 +801,57 @@ public final class RocketController {
         if (active() && (groundChart() == null || event.getEntity() == minecraft.player)) { event.setCanceled(true); }
     }
 
+    /**
+     * Same-event eligibility for suppressing the geographic background hidden by an opaque Earth sky.
+     * Render thread only; shader packs and their fallible late composition never suppress that fallback.
+     * Program reload and client snapshot application do not interleave this synchronous render event.
+     */
+    public boolean opaqueEarthSurfaceReady(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY
+                || RenderCompatibility.shaderPackActive()) { return false; }
+        EarthSurfacePass pass = earthSurfacePass(event);
+        return pass != null && pass.altitudeMeters() >= 48_000 && pass.opacity() == 1.0f;
+    }
+
+    private EarthSurfacePass earthSurfacePass(RenderLevelStageEvent event) {
+        if (!(groundChart() instanceof dev.lexawhatt.astraengine.surface.EarthChart chart)
+                || !renderer.readyFor(event)) { return null; }
+        if (RenderCompatibility.lateWorldPasses()
+                && minecraft.level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)) { return null; }
+        var camera = event.getCamera().getPosition();
+        double altitude = camera.y + chart.altitudeOriginMeters();
+        float blend = (float) Math.clamp((altitude - 16_000) / 32_000, 0, 1);
+        blend = blend * blend * (3 - 2 * blend);
+        if (blend == 0) { return null; }
+        var system = system("sol");
+        return system == null ? null : new EarthSurfacePass(system, camera, altitude, blend);
+    }
+
+    private record EarthSurfacePass(CosmosSystem system, net.minecraft.world.phys.Vec3 camera,
+                                    double altitudeMeters, float opacity) { }
+
+    /** Records one actual camera frame for both HUD distances and system-space target projection. */
+    private void captureRenderedView(RenderLevelStageEvent event, View display, FlightOrientation localToSystem) {
+        SpaceVector east = localToSystem.left(), up = localToSystem.up(), south = localToSystem.forward();
+        Matrix4f systemToLocal = new Matrix4f()
+                .setColumn(0, new Vector4f((float) east.x(), (float) east.y(), (float) east.z(), 0))
+                .setColumn(1, new Vector4f((float) up.x(), (float) up.y(), (float) up.z(), 0))
+                .setColumn(2, new Vector4f((float) south.x(), (float) south.y(), (float) south.z(), 0)).transpose();
+        Matrix4f view = new Matrix4f(event.getModelViewMatrix()).setTranslation(0, 0, 0);
+        viewProjection = new Matrix4f(event.getProjectionMatrix()).mul(view).mul(systemToLocal);
+        renderedView = display;
+    }
+
     /** Flight sky uses its own physical-scale scene and does not depend on the chunk far plane. */
     public void render(RenderLevelStageEvent event) {
+        if (RenderCompatibility.shadowPass()) { return; }
+        var stage = RenderCompatibility.lateWorldPasses()
+                ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
+        if (event.getStage() != stage) { return; }
+        renderedView = null; viewProjection = null;
         if (groundChart() instanceof dev.lexawhatt.astraengine.surface.EarthChart chart) {
-            if (RenderCompatibility.shadowPass()) { return; }
-            boolean late = RenderCompatibility.lateWorldPasses();
-            // The pack retains the Overworld. Upper planetary storage is a separate dimension,
-            // where the same depth-preserving late sky contract as other planets applies.
-            if (late && minecraft.level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)) { return; }
-            var earthStage = late ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
-            if (event.getStage() != earthStage) { return; }
             var camera = event.getCamera().getPosition();
             double altitude = camera.y + chart.altitudeOriginMeters();
-            float blend = (float) Math.clamp((altitude - 16_000) / 32_000, 0, 1);
-            blend = blend * blend * (3 - 2 * blend);
-            if (blend == 0) { return; }
             var system = system("sol");
             if (system == null) { return; }
             View display = active() ? view() : null;
@@ -755,104 +862,103 @@ public final class RocketController {
             var frame = rotation == null ? definition.frame(system, seconds, animation * 20)
                     : definition.calendarFrame(system, seconds, rotation);
             var tangent = chart.tangentFrame(camera.x, camera.z, altitude);
+            var observer = new View(frame.toSystemPoint(tangent.originMeters()), animation, seconds, rotation);
+            var localToSystem = frame.toSystemOrientation(tangent.orientation());
+            // The physical camera still owns the HUD when the orbital layer is absent below 16 km.
+            captureRenderedView(event, observer, localToSystem);
+            EarthSurfacePass pass = earthSurfacePass(event);
+            if (pass == null) { return; }
             renderer.setContinentalEarth(earth.terrainVersion());
             renderer.setQuality(options.quality().ordinal());
             renderer.setGalaxySeed(snapshot == null ? 0 : snapshot.galaxySeed());
             renderer.setSolarVisual(solar.visual());
-            renderer.renderSurface(event, system, frame.toSystemPoint(tangent.originMeters()), animation,
-                    seconds, rotation, exposure(),
-                    frame.toSystemOrientation(tangent.orientation()), blend);
+            renderer.renderSurface(event, system, observer.position(), animation,
+                    seconds, rotation, exposure(), localToSystem, pass.opacity());
             return;
         }
         if (groundChart() instanceof dev.lexawhatt.astraengine.surface.PlanetChart planet) {
-            if (RenderCompatibility.shadowPass()) { return; }
-            var planetStage = RenderCompatibility.lateWorldPasses()
-                    ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
-            if (event.getStage() != planetStage) { return; }
             var system = system(planet.profile().systemId());
             if (system == null) { return; }
+            var camera = event.getCamera().getPosition();
+            double altitude = camera.y + planet.altitudeOriginMeters();
+            if (planet.radiusMeters() + altitude <= 0) { return; }
+            double clockTicks = surface.clockTicks(), seconds = surface.orbitalSeconds();
+            FlightOrientation rotation = surface.earthOrientation();
+            var frame = planet.profile().frame(system, seconds);
+            var tangent = planet.tangentFrame(camera.x, camera.z, altitude);
+            captureRenderedView(event, new View(frame.toSystemPoint(tangent.originMeters()), clockTicks / 20,
+                    seconds, rotation), frame.toSystemOrientation(tangent.orientation()));
             renderer.setContinentalEarth(earth.terrainVersion());
             renderer.setQuality(options.quality().ordinal());
             renderer.setGalaxySeed(snapshot == null ? 0 : snapshot.galaxySeed());
             renderer.setSolarVisual(solar.visual());
-            SurfaceSkyRenderer.render(event, renderer, system, planet, surface.clockTicks(), surface.orbitalSeconds(),
-                    surface.earthOrientation(), exposure());
+            SurfaceSkyRenderer.render(event, renderer, system, planet, clockTicks, seconds, rotation, exposure());
             return;
         }
         if (groundChart() != null) { return; }
         var ground = surface.definition(minecraft.level);
-        if ((!active() && ground == null) || RenderCompatibility.shadowPass()) { return; }
-        var stage = RenderCompatibility.lateWorldPasses()
-                ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
-        if (event.getStage() != stage) { return; }
+        if (!active() && ground == null) { return; }
         renderer.setContinentalEarth(ground == null ? earth.terrainVersion() : 0);
         renderer.setQuality(options.quality().ordinal());
         renderer.setGalaxySeed(snapshot == null ? 0 : snapshot.galaxySeed());
         renderer.setSolarVisual(solar.visual());
         if (ground != null) {
-            SurfaceSkyRenderer.render(event, renderer, CosmosGenerator.sol(), ground, surface.clockTicks(), surface.orbitalSeconds(), surface.earthOrientation(), exposure());
+            var system = CosmosGenerator.sol();
+            double clockTicks = surface.clockTicks(), seconds = surface.orbitalSeconds();
+            FlightOrientation rotation = surface.earthOrientation();
+            var frame = rotation == null ? ground.frame(system, seconds, clockTicks)
+                    : ground.calendarFrame(system, seconds, rotation);
+            var camera = event.getCamera().getPosition();
+            var observer = ground.patch().toBody(new SpaceVector(camera.x, camera.y, camera.z));
+            captureRenderedView(event, new View(frame.toSystemPoint(observer), clockTicks / 20, seconds, rotation),
+                    frame.toSystemOrientation(ground.patch().orientationAt(camera.x, camera.z)));
+            SurfaceSkyRenderer.render(event, renderer, system, ground, clockTicks, seconds, rotation, exposure());
             return;
         }
-        Matrix4f view = new Matrix4f(event.getModelViewMatrix()).setTranslation(0, 0, 0);
-        viewProjection = new Matrix4f(event.getProjectionMatrix()).mul(view);
         float warp = snapshot.interstellarJump() ? (float) Math.sin(Math.PI * (1 - snapshot.jumpTicks() / (double) jumpDurationTicks)) : 0;
         View display = view();
         renderer.render(event, currentSystem(), display.position(), display.timeSeconds(), display.orbitalSeconds(),
                 display.earthOrientation(), warp, exposure());
-        renderedView = display;
+        captureRenderedView(event, display, FlightOrientation.IDENTITY);
     }
 
     /** Replaces the walking HUD with navigation instruments while retaining the host's screen rendering. */
     public void hud(RenderGuiEvent.Pre event) {
         if (!active() && !(minecraft.screen instanceof CosmosMapScreen)
-                && !(minecraft.screen instanceof UniverseAtlasScreen)) { return; }
+                && !(minecraft.screen instanceof UniverseAtlasScreen)
+                && !(minecraft.screen instanceof FlightControlsScreen)) { return; }
         event.setCanceled(true);
         if (minecraft.options.hideGui || minecraft.screen != null) { return; }
         GuiGraphics graphics = event.getGuiGraphics();
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
-        int cyan = 0xFF8BE8EA;
-        Component speedText = text("speed", distance(snapshot.velocity().length()) + "/s",
-                distance(snapshot.speedMetersPerSecond()) + "/s");
-        int panelRight = Math.min(width - 10, Math.max(230, minecraft.font.width(speedText) + 25));
-        graphics.fill(10, 10, panelRight, 49, 0xAA061118);
-        graphics.drawString(minecraft.font, text("hud", currentSystem().name()), 17, 16, cyan);
-        graphics.drawString(minecraft.font, speedText, 17, 31, 0xFFE1ECEF);
-        graphics.fill(10, height - 49, width - 10, height - 10, 0x99061018);
-        graphics.drawString(minecraft.font, text("controls"), 17, height - 42, 0xFFABC5D1);
-        graphics.drawString(minecraft.font, text("attitude", String.format(Locale.ROOT, "%.1f", yaw()),
-                String.format(Locale.ROOT, "%.1f", pitch()), String.format(Locale.ROOT, "%.1f", roll()),
-                String.format(Locale.ROOT, "%.2f", smoothing)), 17, height - 27, cyan);
-        int cx = width / 2, cy = height / 2;
-        graphics.fill(cx - 13, cy, cx - 5, cy + 1, cyan); graphics.fill(cx + 5, cy, cx + 13, cy + 1, cyan);
-        graphics.fill(cx, cy - 13, cx + 1, cy - 5, cyan); graphics.fill(cx, cy + 5, cx + 1, cy + 13, cyan);
+        FlightHud.render(this, graphics, false);
         SurfacePayload context = surface.snapshot();
         if (context != null && context.phase() == SurfacePayload.Phase.PREPARING) {
-            graphics.drawCenteredString(minecraft.font, text("surface_loading", brake.getTranslatedKeyMessage()),
-                    cx, 65, 0xFFF6D4A5);
+            FlightHud.status(graphics, text("surface_loading", brake.getTranslatedKeyMessage()));
         } else if (context != null && (context.phase() == SurfacePayload.Phase.DESCENDING
                 || context.phase() == SurfacePayload.Phase.ASCENDING)) {
-            graphics.drawCenteredString(minecraft.font, text(context.phase() == SurfacePayload.Phase.DESCENDING
+            FlightHud.status(graphics, text(context.phase() == SurfacePayload.Phase.DESCENDING
                     ? "surface_descending" : "surface_ascending",
-                    String.format(Locale.ROOT, "%.1f", context.remainingTicks() / 20.0), brake.getTranslatedKeyMessage()),
-                    cx, 65, 0xFFF6D4A5);
+                    String.format(Locale.ROOT, "%.1f", context.remainingTicks() / 20.0), brake.getTranslatedKeyMessage()));
         } else if (snapshot.approaching()) {
             String name = currentSystem().bodies().stream().filter(body -> body.id().equals(snapshot.approachBodyId()))
                     .map(CelestialBody::name).findFirst().orElse(snapshot.approachBodyId());
-            graphics.drawCenteredString(minecraft.font, text("approaching", name,
-                    String.format(Locale.ROOT, "%.1f", snapshot.jumpTicks() / 20.0), brake.getTranslatedKeyMessage()),
-                    cx, 65, 0xFFF6D4A5);
+            FlightHud.status(graphics, text("approaching", name,
+                    String.format(Locale.ROOT, "%.1f", snapshot.jumpTicks() / 20.0), brake.getTranslatedKeyMessage()));
             targetMarker(graphics, width, height);
         } else if (snapshot.interstellarJump()) {
-            graphics.drawCenteredString(minecraft.font, text("jumping", snapshot.jumpTarget()), cx, 65, 0xFFF6D4A5);
+            FlightHud.status(graphics, text("jumping", snapshot.jumpTarget()));
         } else { targetMarker(graphics, width, height); }
     }
 
     private void targetMarker(GuiGraphics graphics, int width, int height) {
+        if (!showFlightInfo) { return; }
+        View display = renderedView == null ? view() : renderedView;
         if (!targetSystem.isEmpty() && snapshot.discoveredSystems().contains(targetSystem)) {
             CosmosSystem target = system(targetSystem);
             SpaceVector relative = target.galaxyPosition().subtract(currentSystem().galaxyPosition())
-                    .multiply(CosmosGenerator.LIGHT_YEAR).subtract(visualPosition());
+                    .multiply(CosmosGenerator.LIGHT_YEAR).subtract(display.position());
             drawTargetMarker(graphics, width, height, relative, target.name());
             graphics.drawCenteredString(minecraft.font, text(visited(target.id()) ? "target_visited" : "target_unvisited"),
                     width / 2, height - 65, 0xFFEED4AA);
@@ -861,12 +967,11 @@ public final class RocketController {
         if (targetGalaxy) {
             String name = galaxyAtlas.isEmpty() ? text("galaxy_center").getString()
                     : galaxyAtlas.get(targetGalaxyIndex).name();
-            drawTargetMarker(graphics, width, height, galaxyCenterRelative(), name);
+            drawTargetMarker(graphics, width, height, galaxyCenterRelative(display.position()), name);
             return;
         }
         CelestialBody body = currentSystem().bodies().stream().filter(value -> value.id().equals(targetBody)).findFirst().orElse(null);
         if (body == null) { return; }
-        View display = renderedView == null ? view() : renderedView;
         drawTargetMarker(graphics, width, height, currentSystem().positionAt(body, display.orbitalSeconds())
                 .subtract(display.position()), body.name());
     }
@@ -884,7 +989,8 @@ public final class RocketController {
         int color = 0xAAEABF76;
         graphics.fill(x - 5, y - 5, x + 5, y - 4, color); graphics.fill(x - 5, y + 4, x + 5, y + 5, color);
         graphics.fill(x - 5, y - 5, x - 4, y + 5, color); graphics.fill(x + 4, y - 5, x + 5, y + 5, color);
-        graphics.drawCenteredString(minecraft.font, Component.literal(name + " / " + distance(length)), x, y + 9, 0xFFEED4AA);
+        graphics.drawCenteredString(minecraft.font, dev.lexawhatt.astraengine.client.ui.AstraUi.styled(
+                Component.literal(name + " / " + distance(length))), x, y + 9, 0xFFEED4AA);
     }
 
     public void registerCommands(RegisterClientCommandsEvent event) {
@@ -935,6 +1041,8 @@ public final class RocketController {
     }
 
     public void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (minecraft.screen instanceof FlightControlsScreen) { minecraft.setScreen(null); }
+        showReticle = true; showFlightInfo = true;
         surface.clear();
         navigationPolicy = NavigationPolicy.DEFAULT; jumpDurationTicks = 80; connectionGeneration++;
         restoreCamera(); snapshot = null; renderedView = null; previousOrbitalSeconds = 0; previousEarthOrientation = null; systems.clear(); customSystems = Map.of(); previousPosition = SpaceVector.ZERO;

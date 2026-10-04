@@ -2,6 +2,9 @@
 // SolarLight. All distances below are angular; canonical descriptors stay intact.
 // Evolution = depletion, collapse progress, explosion age seconds (-1 before), remnant.
 // SolarLight = relative illumination, one-shot flash, envelope radius scale, reserved.
+#moj_import <astraengine:stellar_radiance.glsl>
+#ifndef ASTRA_QUIET_SOLAR
+#moj_import <astraengine:solar_ejecta_flux.glsl>
 
 // Shell samples share a three-dimensional comoving field. There is no
 // azimuth lookup seam or animation clock: expansion carries the same knots outwards.
@@ -62,13 +65,58 @@ vec3 stellarEjectaRadiance(vec3 ray, vec3 center, float angularRadius, float ela
         gas += ejectaFilaments(samplePosition, offset, footprint, cooling,
                               1.0 - smoothstep(0.2, 1.0, length(samplePosition))) * stepLength;
     }
-    float ignition = smoothstep(0.04, 0.65, elapsed);
-    // Finite cooling follows only the authoritative phase age, meeting the mature remnant
-    // continuously at sixteen seconds. It does not pulse or restart with shader Time.
-    // A modest visual lift for gas filaments only. Flash energy, exposure and
-    // incident sky/cloud illumination retain their separately authored bounds.
-    return gas * ignition * (0.30 + 4.0 * exp(-elapsed * 0.18)) * 1.22;
+    // This projected planar volume has integral radius^2 * RGB volume integral.
+    // The inverse projected-solid-angle Jacobian maps it to the hemisphere without
+    // losing flux at large angular size. The finite ellipsoid/shell cap keeps its
+    // support below1.38rad, away from the singular horizon.
+    float jacobian = angle < 0.0001 ? 1.0 : angle / max(separation * along, 1e-8);
+    float integral = dot(solarEjectaIntegral(footprint, cooling), vec3(0.2126, 0.7152, 0.0722));
+    return gas * jacobian / max(radius * radius * integral, 1e-20);
 }
+
+// The existing age envelopes divide one residual source; they no longer multiply
+// independently authored peaks. Source luminosity already includes the one-shot flash.
+void stellarEruptionComponents(vec3 ray, vec3 center, float physicalRadius, float seed,
+                              float pixelAngle, out vec3 core, out vec3 gas, out vec3 flash) {
+    core = vec3(0.0); gas = vec3(0.0); flash = vec3(0.0);
+    float along = dot(ray, center);
+    if (along <= 0.0) { return; }
+    float angle = atan(length(ray - center * along), along);
+    float elapsed = Evolution.z >= 0.0 ? clamp(Evolution.z, 0.0, 16.0) : 16.0;
+    float total = max(SolarLight.x, 0.0);
+    float flashLuminosity = min(total, max(1.5 * SolarLight.y, 0.0));
+    float residualLuminosity = max(total - flashLuminosity, 0.0);
+    float ignition = smoothstep(0.04, 0.65, elapsed);
+    float gasWeight = ignition * (0.30 + 4.0 * exp(-elapsed * 0.18)) * 1.22;
+    float coreWeight = 0.35 + exp(-elapsed * 0.9) * 8.0;
+    float gasShare = gasWeight / (coreWeight + gasWeight);
+    float referenceFlux = STELLAR_PI * STELLAR_SOLAR_RADIANCE * physicalRadius * physicalRadius;
+    float residualFlux = referenceFlux * residualLuminosity;
+    float coreWidth = max(physicalRadius * 0.35, pixelAngle);
+    core = stellarTint(vec3(0.42, 0.72, 1.0)) * stellarHemisphereRadiance(
+            residualFlux * (1.0 - gasShare), angle, coreWidth);
+    if (gasShare > 0.0 && residualFlux > 0.0) {
+        float shellRadius = min(physicalRadius * (1.0 + 102.0 * sqrt(elapsed / 16.0)), 0.85);
+        float footprint = pixelAngle / max(shellRadius, 1e-12);
+        float cooling = smoothstep(0.8, 11.0, elapsed);
+        float volumeBlend = smoothstep(1.0, 3.0, shellRadius / max(pixelAngle, 1e-12));
+        float gasFlux = residualFlux * gasShare;
+        vec3 unresolved = stellarTint(solarEjectaIntegral(footprint, cooling))
+                * stellarHemisphereRadiance(gasFlux, angle, max(pixelAngle * 1.5, shellRadius));
+        gas = unresolved;
+        if (volumeBlend > 0.0) {
+            vec3 resolved = stellarEjectaRadiance(ray, center, shellRadius, elapsed, seed, pixelAngle) * gasFlux;
+            gas = mix(unresolved, resolved, volumeBlend);
+        }
+    }
+    float flashWidth = min(max(physicalRadius * 12.0, 0.045), 0.65);
+    float flashFlux = referenceFlux * flashLuminosity;
+    flash = stellarTint(vec3(1.0, 0.86, 0.68))
+            * (stellarHemisphereRadiance(flashFlux * 0.95, angle, flashWidth)
+            + stellarHemisphereRadiance(flashFlux * 0.05, angle, flashWidth * 4.0));
+}
+
+#endif
 
 vec3 evolvingSolarRadiance(vec3 background, vec3 ray, vec3 center, float physicalRadius,
                           vec3 stellarColor, float seed, float pixelAngle) {
@@ -81,7 +129,11 @@ vec3 evolvingSolarRadiance(vec3 background, vec3 ray, vec3 center, float physica
     float collapse = clamp(Evolution.y, 0.0, 1.0);
     float age = Evolution.z;
     float remnant = clamp(Evolution.w, 0.0, 1.0);
+    #ifdef ASTRA_QUIET_SOLAR
+    bool erupted = false;
+    #else
     bool erupted = age >= 0.0 || remnant > 0.5;
+    #endif
     // Keep the dramatic envelope finite for observers already near the Sun.
     // Healthy radiusScale=1 preserves the exact original angular radius.
     float radius = min(physicalRadius * SolarLight.z, max(physicalRadius, 0.80));
@@ -93,6 +145,11 @@ vec3 evolvingSolarRadiance(vec3 background, vec3 ray, vec3 center, float physica
     // linear mixing with white otherwise makes the distended star look like stone.
     vec3 hotColor = stellarColor * exp(-vec3(0.0, 2.25, 5.8) * coolingColor);
     hotColor = mix(hotColor, vec3(0.46, 0.73, 1.0), collapse * 0.9);
+    // Expansion redistributes the same server-authored flux over a larger apparent area.
+    // This conserves the reference disc flux instead of retaining an emissive floor
+    // while the planet/atmosphere source approaches darkness.
+    float surfaceRadiance = STELLAR_SOLAR_RADIANCE * max(SolarLight.x, 0.0)
+                         * pow(physicalRadius / radius, 2.0);
     vec3 color = background;
 
     if (!erupted) {
@@ -110,8 +167,17 @@ vec3 evolvingSolarRadiance(vec3 background, vec3 ray, vec3 center, float physica
             float activeRegions = smoothstep(0.57, 0.75, streamers);
             corona += arc * activeRegions * (0.12 + depletion * 0.72);
         }
-        color += mix(hotColor, vec3(1.0, 0.55, 0.12), (1.0 - collapse) * 0.25)
-               * corona * footprint * pulse * (0.4 + SolarLight.x * 0.6) * 5.0;
+        // The corona is faint relative to the photosphere. Bloom produces the camera halo.
+        color += stellarTint(mix(hotColor, vec3(1.0, 0.55, 0.12), (1.0 - collapse) * 0.25))
+               * corona * footprint * surfaceRadiance * 2e-6;
+        // An unresolved disc has no resolved limb/spot sample. Do not gate the
+        // integrated kernel by a coverage threshold that could discard tiny sources.
+        if (radius < pixelAngle) {
+            float width = max(pixelAngle * 1.5, 1e-10);
+            color += stellarTint(hotColor) * stellarPointRadiance(
+                    STELLAR_PI * surfaceRadiance * radius * radius, separation * separation, width);
+            return color;
+        }
         float discriminant = radius * radius - dot(perpendicular, perpendicular);
         float coverage = radius < pixelAngle
                 ? exp(-separation * separation / max(pixelAngle * pixelAngle, 1e-20)) * footprint
@@ -124,33 +190,20 @@ vec3 evolvingSolarRadiance(vec3 background, vec3 ray, vec3 center, float physica
             float cells = fbm(normal * 18.0 + vec3(Time * 0.0008));
             float activity = fbm(normal * 7.0 + vec3(seed * 0.071));
             float spots = (1.0 - smoothstep(0.215, 0.29, activity)) * 0.62;
-            float limb = 0.28 + 0.72 * pow(max(dot(normal, -ray), 0.0), 0.45);
-            vec3 photosphere = mix(hotColor, vec3(1.0, 0.93, 0.80), (1.0 - coolingColor) * 0.18)
-                    * (1.02 + granulation * 0.65 + cells * 0.23) * limb * (1.0 - spots);
-            photosphere *= pulse * (0.36 + SolarLight.x * 0.64) * (1.0 + collapse * 0.8) * 6.0;
+            float limb = stellarLimb(dot(normal, -ray));
+            vec3 photosphere = stellarTint(mix(hotColor, vec3(1.0, 0.93, 0.80), (1.0 - coolingColor) * 0.18))
+                    * ((1.02 + granulation * 0.65 + cells * 0.23) / 1.46) * limb * (1.0 - spots);
+            photosphere *= surfaceRadiance * pulse;
             color = mix(color, photosphere, coverage);
         }
         return color;
     }
 
-    float elapsed = age >= 0.0 ? clamp(age, 0.0, 16.0) : 16.0;
-    float progress = elapsed / 16.0;
-    // Expansion is deliberately time-compressed fiction. A shared physical-radius
-    // multiple gives a larger angular event near the Sun without unbounded inputs.
-    float shellRadius = min(physicalRadius * (1.0 + 102.0 * sqrt(progress)), 0.85);
-    float emitted = clamp(SolarLight.x / 0.035, 0.0, 1.0);
-    color += stellarEjectaRadiance(ray, center, shellRadius, elapsed, seed, pixelAngle) * emitted;
-    float core = exp(-pow(angle / max(physicalRadius * 0.35, pixelAngle), 2.0));
-    color += vec3(0.42, 0.72, 1.0) * core * (0.35 + exp(-elapsed * 0.9) * 8.0) * emitted;
-    // Exactly one server-aged flash: finite, spatially bounded, and never replayed by Time.
-    float flashWidth = max(physicalRadius * 12.0, 0.045);
-    // Optical wings fall off from the source. A constant hemispherical pedestal would
-    // wash every unobscured background pixel brown, independently of its angular distance.
-    float flashCore = 20.0 * exp(-pow(angle / flashWidth, 2.0));
-    float flashWing = 0.065 * exp(-pow(angle / (flashWidth * 4.0), 2.0));
-    color += vec3(1.0, 0.86, 0.68) * SolarLight.y
-           * (flashWing + flashCore);
-    // The directional cutoff must not expose a bright hemispherical seam when the
-    // source is nearly behind the camera, particularly inside a large flash envelope.
-    return mix(background, color, smoothstep(0.0, 0.15, along));
+    #ifdef ASTRA_QUIET_SOLAR
+    return background;
+    #else
+    vec3 core, gas, flash;
+    stellarEruptionComponents(ray, center, physicalRadius, seed, pixelAngle, core, gas, flash);
+    return background + core + gas + flash;
+    #endif
 }

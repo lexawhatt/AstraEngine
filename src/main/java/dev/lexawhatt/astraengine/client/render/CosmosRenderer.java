@@ -40,13 +40,19 @@ import org.joml.Vector4f;
  */
 public final class CosmosRenderer implements AutoCloseable {
     private final CatalogStarField catalogStars = new CatalogStarField();
-    private final CelestialBloomPipeline bloom = new CelestialBloomPipeline("cosmos");
+    private final CelestialBloomPipeline bloom;
     private final LateSkyRenderer lateSky = new LateSkyRenderer("cosmos");
     private final SurfaceHeightCache earthHeights = new SurfaceHeightCache();
     private final ContinentalSurfaceCache continental = new ContinentalSurfaceCache();
     private final PlanetSurfaceCache planets = new PlanetSurfaceCache();
     private final OrbitalEditAtlas orbitalEdits = new OrbitalEditAtlas();
     private final CloudNoiseAtlas cloudNoise = new CloudNoiseAtlas();
+    private final EarthWeatherSystemCache weatherSystems = new EarthWeatherSystemCache();
+    // Qualification enables this only after the isolated coefficient oracle passes. No user option yet.
+    private boolean weatherSystemsEnabled;
+    private boolean weatherAdvancedThisFrame;
+    private final EarthOrbitalCloudPass orbitalClouds = new EarthOrbitalCloudPass();
+    private final EarthEndpointCloudPass endpointClouds = new EarthEndpointCloudPass();
     private SkyStateClient skyState;
     private final EarthAtmosphereCache atmosphereOptics = new EarthAtmosphereCache();
     private EarthSurfacePalette earthPalette;
@@ -54,6 +60,8 @@ public final class CosmosRenderer implements AutoCloseable {
     private int continentalVersion;
     private RenderOptions options;
     private ShaderInstance shader;
+    private ShaderInstance fullShader;
+    private ShaderInstance healthyShader;
     private int quality = 1;
     private int bodyCount;
     private long galaxySeed;
@@ -63,8 +71,17 @@ public final class CosmosRenderer implements AutoCloseable {
     private int regionCount;
     private SolarVisual solar = SolarVisual.HEALTHY;
 
+    /** An independent renderer owns its immediate single-scene camera. */
+    public CosmosRenderer() { bloom = new CelestialBloomPipeline("cosmos"); }
+
+    /** The normal client borrows one camera shared with the surface sky. */
+    public CosmosRenderer(CelestialExposure exposure) { bloom = new CelestialBloomPipeline("cosmos", exposure); }
+
     /** Registers the reload-owned shader; an unavailable program leaves the host's black sky. */
     public void registerShaders(RegisterShadersEvent event) {
+        shader = null;
+        fullShader = null;
+        healthyShader = null;
         cloudNoise.close();
         earthHeights.close();
         continental.close();
@@ -72,15 +89,25 @@ public final class CosmosRenderer implements AutoCloseable {
         orbitalEdits.close();
         atmosphereOptics.close();
         earthPalette = null;
+        weatherSystems.registerShaders(event);
+        orbitalClouds.registerShaders(event);
+        endpointClouds.registerShaders(event);
         bloom.registerShaders(event);
         lateSky.registerShaders(event);
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
                     ResourceLocation.fromNamespaceAndPath(AstraEngine.MOD_ID, "cosmos"), DefaultVertexFormat.POSITION),
-                    loaded -> shader = loaded);
+                    loaded -> { fullShader = loaded; shader = loaded; });
         } catch (IOException exception) {
             shader = null;
             AstraEngine.LOGGER.error("Could not load the astronomical sky shader", exception);
+        }
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(AstraEngine.MOD_ID, "cosmos_healthy"),
+                    DefaultVertexFormat.POSITION), loaded -> healthyShader = loaded);
+        } catch (IOException exception) {
+            AstraEngine.LOGGER.error("Could not load the healthy Sol shader; using the complete material", exception);
         }
     }
 
@@ -88,6 +115,29 @@ public final class CosmosRenderer implements AutoCloseable {
     public void setBloomOptions(RenderOptions options) {
         if (options == null) { throw new IllegalArgumentException("Render options must not be null"); }
         this.options = options;
+    }
+
+    /** Borrows this renderer's weather cache in the existing surface renderer; ownership stays here. */
+    public void shareEarthWeatherWith(OverworldSkyRenderer sky) {
+        if (sky == null) { throw new IllegalArgumentException("Surface renderer required"); }
+        sky.setEarthWeatherOwner(this);
+    }
+
+    /** Host frame boundary bounds cache work across sky, landscape and orbital consumers; advances no weather clock. */
+    public void beginWeatherFrame() { weatherAdvancedThisFrame = false; }
+
+    void prepareEarthWeather(dev.lexawhatt.astraengine.client.sky.EarthCloudState state,
+                             SpaceVector bodyKm, double radiusKm) {
+        if (!weatherSystemsEnabled || weatherAdvancedThisFrame || state.cover() == 0) { return; }
+        weatherAdvancedThisFrame = true;
+        // Always bake from this owner's atlas. Surface renderers have identical immutable source data,
+        // but their distinct GL texture identities must not invalidate this patch on every pass.
+        weatherSystems.update(state.advected(bodyKm), radiusKm, cloudNoise);
+    }
+
+    void bindEarthWeather(ShaderInstance consumer, String sampler) {
+        consumer.safeGetUniform("EarthWeatherReady").set(0);
+        if (weatherSystemsEnabled) { weatherSystems.bind(consumer, sampler); }
     }
 
     /** Borrows connection-owned source-Earth weather/profile snapshots; this renderer advances no weather state. */
@@ -99,12 +149,16 @@ public final class CosmosRenderer implements AutoCloseable {
     /** Releases owned HDR/bloom buffers, leaving registered shader disposal to Minecraft. */
     @Override
     public void close() {
+        weatherSystems.close();
+        weatherAdvancedThisFrame = false;
         cloudNoise.close();
         earthHeights.close();
         continental.close();
         planets.close();
         orbitalEdits.close();
         atmosphereOptics.close();
+        orbitalClouds.close();
+        endpointClouds.close();
         earthPalette = null;
         bloom.close();
         lateSky.close();
@@ -226,17 +280,35 @@ public final class CosmosRenderer implements AutoCloseable {
                 : definition.calendarFrame(system, orbitalSeconds, earthOrientation);
     }
 
+    /**
+     * Current render-thread program/stage eligibility. No target allocation or drawing occurs here.
+     * Normal AFTER_SKY rendering has a direct-program fallback if HDR targets are unavailable.
+     * This does not promise that the optional late shader-pack composition can allocate its targets.
+     */
+    public boolean readyFor(RenderLevelStageEvent event) {
+        RenderSystem.assertOnRenderThread();
+        if (event == null || shader == null || RenderCompatibility.shadowPass()) { return false; }
+        var stage = RenderCompatibility.lateWorldPasses()
+                ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
+        return event.getStage() == stage;
+    }
+
     private void renderFrame(RenderLevelStageEvent event, CosmosSystem system, SpaceVector cameraMeters,
                              double timeSeconds, double orbitalSeconds, FlightOrientation earthOrientation,
                              float warp, float exposure, FlightOrientation localToSystem,
                              boolean surfaceView, float opacity) {
-        if (RenderCompatibility.shadowPass()) { return; }
+        if (!readyFor(event)) { return; }
         boolean late = RenderCompatibility.lateWorldPasses();
-        var stage = late ? RenderLevelStageEvent.Stage.AFTER_LEVEL : RenderLevelStageEvent.Stage.AFTER_SKY;
-        if (event.getStage() != stage || shader == null) { return; }
         if (system == null || cameraMeters == null || !Double.isFinite(timeSeconds) || !Double.isFinite(orbitalSeconds)
                 || !Float.isFinite(warp) || !Float.isFinite(exposure)) {
             throw new IllegalArgumentException("Cosmos rendering requires a finite camera and presentation state");
+        }
+        // Keep the active program observable and preserve an explicitly borrowed diagnostic program.
+        // Only the exact canonical descriptor lacks compact bodies; older/custom data uses the full material.
+        // Selection uses only the synchronized snapshot, never a new event clock.
+        if (shader == fullShader || shader == healthyShader) {
+            shader = healthyShader != null && system.equals(CosmosGenerator.sol()) && solar.equals(SolarVisual.HEALTHY)
+                    ? healthyShader : fullShader;
         }
         Matrix4f view = new Matrix4f(event.getModelViewMatrix()).setTranslation(0, 0, 0);
         SpaceVector east = localToSystem.left();
@@ -245,8 +317,8 @@ public final class CosmosRenderer implements AutoCloseable {
         Matrix4f basis = new Matrix4f().setColumn(0, new Vector4f((float) east.x(), (float) east.y(), (float) east.z(), 0))
                 .setColumn(1, new Vector4f((float) up.x(), (float) up.y(), (float) up.z(), 0))
                 .setColumn(2, new Vector4f((float) south.x(), (float) south.y(), (float) south.z(), 0));
-        shader.safeGetUniform("InverseViewProjection").set(basis.mul(
-                new Matrix4f(event.getProjectionMatrix()).mul(view).invert()));
+        Matrix4f inverseViewProjection = basis.mul(new Matrix4f(event.getProjectionMatrix()).mul(view).invert());
+        shader.safeGetUniform("InverseViewProjection").set(inverseViewProjection);
         shader.safeGetUniform("Time").set((float) (timeSeconds % 65536.0));
         shader.safeGetUniform("Seed").set((float) Math.floorMod(system.seed(), 4096));
         uploadUniverse(system, cameraMeters);
@@ -275,6 +347,8 @@ public final class CosmosRenderer implements AutoCloseable {
         SpaceVector continentalObserver = null;
         BodyFixedFrame cloudFrame = null;
         SpaceVector cloudSun = null;
+        SpaceVector cloudSystemSun = null;
+        int cloudBodyIndex = -1;
         boolean mappedContinent = continentalVersion != 0 && system.id().equals("sol");
         shader.safeGetUniform("ContinentalEarth").set(mappedContinent ? 1 : 0);
         if (mappedContinent) {
@@ -326,6 +400,8 @@ public final class CosmosRenderer implements AutoCloseable {
                     && frame.distance() < body.radiusMeters() + 500_000_000) {
                 cloudFrame = fixedFrame(definition, system, timeSeconds, orbitalSeconds, earthOrientation);
                 cloudSun = cloudFrame.toBodyDirection(light);
+                cloudSystemSun = light;
+                cloudBodyIndex = i;
             }
             float seed = Math.floorMod(body.id().hashCode() ^ (int) system.seed(), 1024);
             float renderRadius = frame.radiusRatio();
@@ -388,7 +464,11 @@ public final class CosmosRenderer implements AutoCloseable {
         shader.safeGetUniform("AtmosphereBodyIndex").set(atmosphereIndex);
         atmosphereOptics.update(opticsRadiusKm == 0 && cloudFrame != null ? cloudFrame.radiusMeters() * .001 : opticsRadiusKm);
         atmosphereOptics.bind(shader);
+        endpointClouds.finishFrame();
+        shader.safeGetUniform("EarthEndpointCapture").set(0);
+        shader.safeGetUniform("EarthWeatherReady").set(0);
         shader.safeGetUniform("CloudPlanet").set(0.0f, 0.0f, 0.0f, 0.0f);
+        shader.safeGetUniform("OrbitalCloudReady").set(0);
         if (cloudFrame != null && skyState != null && options != null && Minecraft.getInstance().level != null) {
             var game = Minecraft.getInstance();
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -396,27 +476,79 @@ public final class CosmosRenderer implements AutoCloseable {
             // Canonical continental Earth never samples the legacy height tiles. Reuse that sampler slot:
             // Minecraft tracks twelve units even on devices exposing a larger fragment-texture limit.
             shader.setSampler("EarthHeightTile0", cloudNoise.texture());
-            EarthCloudUniforms.bind(shader, EarthCloudUniforms.sample(game.level, partial, options, skyState,
-                    Math.max(0, solar.luminosity() + solar.flash() * .6f)), cloudFrame.toBodyPoint(cameraMeters).multiply(.001),
+            var cloudState = EarthCloudUniforms.sample(game.level, partial, options, skyState,
+                    Math.max(0, solar.luminosity()));
+            SpaceVector bodyKm = cloudFrame.toBodyPoint(cameraMeters).multiply(.001);
+            prepareEarthWeather(cloudState, bodyKm, cloudFrame.radiusMeters() * .001);
+            EarthCloudUniforms.bind(shader, cloudState, bodyKm,
                     cloudFrame.radiusMeters() * .001, FlightOrientation.IDENTITY, cloudSun);
+            if (celestialFrame.lensIndex() < 0) {
+                FlightOrientation bodyRotation = cloudFrame.bodyToSystem();
+                Matrix3f systemToBody = new Matrix3f().rotation(new Quaternionf((float) bodyRotation.x(),
+                        (float) bodyRotation.y(), (float) bodyRotation.z(), (float) bodyRotation.w())).transpose();
+                // The Earth compositor must be last: its clouds may not attenuate later foreground bodies.
+                // Source evolution is deliberately unrestricted; healthy and event programs share this contract.
+                boolean actualEndpoint = system.equals(CosmosGenerator.sol())
+                        && cloudBodyIndex == frames.size() - 1 && atmosphereIndex == cloudBodyIndex
+                        && endpointClouds.prepare(shader, inverseViewProjection, systemToBody, cloudState, bodyKm,
+                                cloudFrame.radiusMeters() * .001, cloudSun, earthOrientation != null,
+                                shader.getUniform("BodyLightTilt[" + cloudBodyIndex + "]").getFloatBuffer().get(3),
+                                shader.getUniform("BodySpin[" + cloudBodyIndex + "]").getFloatBuffer().get(0),
+                                cameraMeters.subtract(cloudFrame.centerMeters()).multiply(.001), cloudSystemSun,
+                                evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
+                                quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this);
+                if (actualEndpoint) {
+                    orbitalClouds.deactivate(shader);
+                } else {
+                    endpointClouds.deactivate();
+                    if (!surfaceView) { orbitalClouds.render(shader, inverseViewProjection, systemToBody, cloudState, bodyKm,
+                            cloudFrame.radiusMeters() * .001, cloudSun,
+                            cameraMeters.subtract(cloudFrame.centerMeters()).multiply(.001), cloudSystemSun,
+                            atmosphereIndex == cloudBodyIndex,
+                            evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
+                            quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this); }
+                    else { orbitalClouds.deactivate(shader); }
+                }
+            } else {
+                endpointClouds.deactivate();
+                orbitalClouds.deactivate(shader);
+            }
+            // The retained nominal prepass owns the same legacy slot when its reconstruction is active.
+            // In that fallback only main surface-shadow weather stays procedural; never overwrite its target.
+            if (shader.getUniform("OrbitalCloudReady").getIntBuffer().get(0) == 0) {
+                bindEarthWeather(shader, "EarthHeightTile1");
+            }
+        } else {
+            endpointClouds.deactivate();
+            orbitalClouds.deactivate(shader);
         }
+        // Sample the current draw context, including pack toggles/reloads. Zero retains
+        // the original 100 km and surface-view exclusions for Iris late composition.
+        shader.safeGetUniform("EarthCoreNativeContext").set(late ? 0 : 1);
         shader.safeGetUniform("SurfaceHorizon").set((float) up.x(), (float) up.y(), (float) up.z(),
                 surfaceView && atmosphereIndex >= 0 && !late ? 1.0f : 0.0f);
         float[] fog = RenderSystem.getShaderFogColor();
         shader.safeGetUniform("SurfaceFog").set(fog[0], fog[1], fog[2]);
         shader.safeGetUniform("NucleusBodyIndex").set(nucleusIndex);
-        if (late) {
-            lateSky.render(() -> drawSky(exposure, 1), opacity);
-        } else {
-            lateSky.close();
-            drawSky(exposure, opacity);
-        }
+        try {
+            if (late) {
+                lateSky.render(() -> drawSky(exposure, 1), opacity);
+            } else {
+                lateSky.close();
+                drawSky(exposure, opacity);
+            }
+        } finally { endpointClouds.finishFrame(); }
     }
 
     private void drawSky(float exposure, float opacity) {
-        if (!bloom.render(shader, options, exposure, 12, opacity)) {
-            shader.safeGetUniform("HdrOutput").set(0);
-            try (var state = new FullscreenPass(12)) { FullscreenPass.drawOpacity(shader, opacity); }
+        try {
+            if (!bloom.render(shader, options, exposure, 12, opacity, endpointClouds.sceneProducer())) {
+                shader.safeGetUniform("EarthEndpointCapture").set(0);
+                shader.safeGetUniform("HdrOutput").set(0);
+                try (var state = new FullscreenPass(12)) { FullscreenPass.drawOpacity(shader, opacity); }
+            }
+        } finally {
+            endpointClouds.finishFrame();
         }
     }
 

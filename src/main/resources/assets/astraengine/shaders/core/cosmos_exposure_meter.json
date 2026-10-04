@@ -7,6 +7,9 @@
   "samplers": [
     {
       "name": "Source"
+    },
+    {
+      "name": "Backdrop"
     }
   ],
   "uniforms": [
@@ -19,12 +22,11 @@
       ]
     },
     {
-      "name": "MeterSize",
+      "name": "SourceBlend",
       "type": "float",
-      "count": 2,
+      "count": 1,
       "values": [
-        64,
-        64
+        1
       ]
     }
   ]

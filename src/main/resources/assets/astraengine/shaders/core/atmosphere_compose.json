@@ -16,6 +16,9 @@
     },
     {
       "name": "DistantDepth"
+    },
+    {
+      "name": "ExposureState"
     }
   ],
   "uniforms": [
@@ -60,6 +63,14 @@
       ]
     },
     {
+      "name": "NativeDepthOnly",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
       "name": "DistantReady",
       "type": "int",
       "count": 1,
@@ -88,6 +99,14 @@
         0,
         0,
         1
+      ]
+    },
+    {
+      "name": "AutoExposure",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
       ]
     }
   ]

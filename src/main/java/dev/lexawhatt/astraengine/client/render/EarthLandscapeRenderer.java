@@ -51,7 +51,11 @@ final class EarthLandscapeRenderer implements AutoCloseable {
     private final SkyStateClient seasons;
     private final SolarStateClient solar;
     private final RenderOptions options;
+    // Borrowed from the owning sky renderer; this mesh neither meters the camera nor disposes optical storage.
+    private final AtmosphereVolumeRenderer atmosphere;
+    private final CelestialExposure exposure;
     private final CloudNoiseAtlas cloudNoise = new CloudNoiseAtlas();
+    private CosmosRenderer weatherOwner;
     private ShaderInstance terrain;
     private ShaderInstance compose;
     private ContinentalLandscape mesh;
@@ -67,11 +71,15 @@ final class EarthLandscapeRenderer implements AutoCloseable {
     private boolean targetFailed;
     private long draws;
 
-    EarthLandscapeRenderer(EarthStateClient earth, SkyStateClient seasons, SolarStateClient solar, RenderOptions options) {
+    EarthLandscapeRenderer(EarthStateClient earth, SkyStateClient seasons, SolarStateClient solar, RenderOptions options,
+                           AtmosphereVolumeRenderer atmosphere, CelestialExposure exposure) {
         this.earth = earth; this.seasons = seasons; this.solar = solar; this.options = options;
+        this.atmosphere = atmosphere; this.exposure = exposure;
     }
 
     void setPlanetSky(PlanetSkyState state) { planetSky = state; }
+
+    void setEarthWeatherOwner(CosmosRenderer owner) { weatherOwner = owner; }
 
     void registerShaders(RegisterShadersEvent event) {
         close(); terrain = null; compose = null;
@@ -88,6 +96,15 @@ final class EarthLandscapeRenderer implements AutoCloseable {
     }
 
     void clearFrame() { frameDepth = null; }
+
+    /** Keeps the last installed mesh for descent; hidden CPU work and borrowed depth have no consumer. */
+    void suspendCoveredFrame() {
+        RenderSystem.assertOnRenderThread();
+        frameDepth = null;
+        // Drop a prior band's ClientLevel reference while retaining only immutable mesh geography.
+        level = Minecraft.getInstance().level;
+        if (pending != null) { pending.cancelled().set(true); pending = null; }
+    }
     Depth depth() { return frameDepth; }
     long draws() { return draws; }
 
@@ -172,11 +189,29 @@ final class EarthLandscapeRenderer implements AutoCloseable {
             if (chart instanceof EarthChart) {
                 cloudNoise.ensureUploaded();
                 terrain.setSampler("CloudNoise", cloudNoise.texture());
+                atmosphere.bindEarthMaterial(terrain, chart.radiusMeters() * .001);
+                int cameraState = exposure == null ? 0 : exposure.frameTexture();
+                terrain.setSampler("ExposureState", cameraState != 0 ? cameraState : cloudNoise.texture());
+                terrain.safeGetUniform("AutoExposure").set(cameraState != 0 ? 1 : 0);
+                terrain.safeGetUniform("Exposure").set(options.exposure());
                 var sun = seasons.toHostDirection(game.level, seasons.sample(game.level, partial).sunDirection());
-                EarthCloudUniforms.bind(terrain, EarthCloudUniforms.sample(game.level, partial, options, seasons,
-                        visual.luminosity() + visual.flash() * .6f), observer.originMeters().multiply(.001), chart.radiusMeters() * .001,
+                var weather = EarthCloudUniforms.sample(game.level, partial, options, seasons, visual.luminosity());
+                SpaceVector bodyKm = observer.originMeters().multiply(.001);
+                EarthCloudUniforms.bind(terrain, weather, bodyKm, chart.radiusMeters() * .001,
                         observer.orientation(), observer.toBodyDirection(sun));
-            } else { terrain.safeGetUniform("CloudPlanet").set(0.0f, 0.0f, 0.0f, 0.0f); }
+                terrain.safeGetUniform("EarthWeatherReady").set(0);
+                if (weatherOwner != null) {
+                    weatherOwner.prepareEarthWeather(weather, bodyKm, chart.radiusMeters() * .001);
+                    weatherOwner.bindEarthWeather(terrain, "EarthWeatherSystems");
+                }
+            } else {
+                terrain.safeGetUniform("CloudPlanet").set(0.0f, 0.0f, 0.0f, 0.0f);
+                terrain.safeGetUniform("EarthOpticsReady").set(0);
+                terrain.safeGetUniform("AutoExposure").set(0);
+                terrain.setSampler("CloudNoise", 0);
+                terrain.setSampler("EarthOpticalColumns", 0);
+                terrain.setSampler("ExposureState", 0);
+            }
             float[] fog = RenderSystem.getShaderFogColor();
             terrain.safeGetUniform("HazeColor").set(fog[0], fog[1], fog[2]);
             terrain.safeGetUniform("EyeAltitude").set((float) altitude);

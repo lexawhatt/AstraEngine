@@ -126,13 +126,17 @@ final class EarthCloudFieldGpuVerification {
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             for (int value : pack) { GL11.glPixelStorei(value, value == GL11.GL_PACK_ALIGNMENT ? 4 : 0); }
+            // Numeric field/source oracles retain full shader precision rather than quantizing output to16F.
             var constructor = Class.forName("dev.lexawhatt.astraengine.client.render.HdrColorTarget")
-                    .getDeclaredConstructor(int.class, int.class);
+                    .getDeclaredConstructor(int.class, int.class, int.class);
             constructor.setAccessible(true);
-            try (var target = (AutoCloseable) constructor.newInstance(1, 1);
+            try (var target = (AutoCloseable) constructor.newInstance(1, 1, GL30.GL_RGBA32F);
                  var shader = new ShaderInstance(Minecraft.getInstance().getResourceManager(),
                          ResourceLocation.fromNamespaceAndPath("astraengine_verify", "earth_cloud_field"),
                          DefaultVertexFormat.POSITION)) {
+                RenderSystem.bindTexture((int) field(target, "texture"));
+                require(GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+                        == GL30.GL_RGBA32F, "Cloud numerical probe requires an RGBA32F attachment");
                 shader.setSampler("CloudNoise", texture);
                 int opticsTexture = (int) field(field(renderer, "atmosphereOptics"), "texture");
                 require(opticsTexture != 0, "Finite air probe requires the actual ready optical table");
@@ -162,7 +166,7 @@ final class EarthCloudFieldGpuVerification {
                             double error = Math.abs(pixel.get(j) - channels[j]);
                             maximumError = Math.max(maximumError, error);
                             maximumExpected = Math.max(maximumExpected, channels[j]);
-                            // RG8 hardware bilinear interpolation and half-float output are intentionally bounded.
+                            // RG8 hardware bilinear interpolation is intentionally bounded; numeric output remains32F.
                             require(Float.isFinite(pixel.get(j)) && error < .015,
                                     "Cloud GPU/CPU field mismatch at direction " + i + ", channel " + j
                                             + ": gpu=" + pixel.get(j) + ", cpu=" + channels[j]

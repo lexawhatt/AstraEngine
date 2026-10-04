@@ -24,8 +24,11 @@ import org.lwjgl.system.MemoryStack;
 public final class CelestialBloomPipeline implements AutoCloseable {
     private final String shaderPrefix;
     private final CelestialExposure exposureMeter;
+    private final boolean ownsExposure;
     private ShaderInstance downsample;
+    private ShaderInstance coarse;
     private ShaderInstance upsample;
+    private ShaderInstance wing;
     private ShaderInstance composite;
     private HdrColorTarget scene;
     private HdrColorTarget[] down = new HdrColorTarget[0];
@@ -36,6 +39,15 @@ public final class CelestialBloomPipeline implements AutoCloseable {
     public CelestialBloomPipeline(String shaderPrefix) {
         this.shaderPrefix = shaderPrefix;
         exposureMeter = shaderPrefix.equals("cosmos") ? new CelestialExposure() : null;
+        ownsExposure = true;
+    }
+
+    /** Borrows the client camera; registration, adaptation and history disposal stay with its owner. */
+    CelestialBloomPipeline(String shaderPrefix, CelestialExposure exposure) {
+        if (exposure == null) { throw new IllegalArgumentException("Shared celestial camera is required"); }
+        this.shaderPrefix = shaderPrefix;
+        exposureMeter = exposure;
+        ownsExposure = false;
     }
 
     /** Releases owned attachments on reload; shader disposal remains Minecraft's responsibility. */
@@ -43,13 +55,17 @@ public final class CelestialBloomPipeline implements AutoCloseable {
         close();
         allocationFailed = false;
         downsample = null;
+        coarse = null;
         upsample = null;
+        wing = null;
         composite = null;
         try {
             event.registerShader(load(event, "down"), loaded -> downsample = loaded);
+            event.registerShader(load(event, "coarse"), loaded -> coarse = loaded);
             event.registerShader(load(event, "up"), loaded -> upsample = loaded);
+            event.registerShader(load(event, "wing"), loaded -> wing = loaded);
             event.registerShader(load(event, "compose"), loaded -> composite = loaded);
-            if (exposureMeter != null) { exposureMeter.registerShaders(event); }
+            if (ownsExposure && exposureMeter != null) { exposureMeter.registerShaders(event); }
         } catch (IOException failure) {
             AstraEngine.LOGGER.error("Could not load {} celestial HDR pipeline; using direct sky", shaderPrefix, failure);
         }
@@ -77,7 +93,14 @@ public final class CelestialBloomPipeline implements AutoCloseable {
 
     /** Applies opacity only to the final display composition; HDR radiance and bloom extraction stay unchanged. */
     public boolean render(ShaderInstance celestial, RenderOptions options, float exposure, int samplerCount, float opacity) {
-        if (options == null || allocationFailed || downsample == null || upsample == null || composite == null) {
+        return render(celestial, options, exposure, samplerCount, opacity, null);
+    }
+
+    /** Optional synchronous producer draws into the bound scene before metering/bloom; no scene feedback. */
+    boolean render(ShaderInstance celestial, RenderOptions options, float exposure, int samplerCount,
+                   float opacity, Runnable sceneProducer) {
+        if (options == null || allocationFailed || downsample == null || coarse == null
+                || upsample == null || wing == null || composite == null) {
             return false;
         }
         try (var saved = new FullscreenPass(samplerCount); var masks = new ColorState()) {
@@ -98,33 +121,41 @@ public final class CelestialBloomPipeline implements AutoCloseable {
             }
             scene.bind();
             celestial.safeGetUniform("HdrOutput").set(1);
-            FullscreenPass.draw(celestial);
+            if (sceneProducer == null) { FullscreenPass.draw(celestial); }
+            else { sceneProducer.run(); }
             int exposureState = 0;
             if (exposureMeter != null) {
-                if (options.autoExposure()) { exposureState = exposureMeter.render(scene); }
+                if (!ownsExposure) { exposureState = exposureMeter.submit(scene, opacity); }
+                else if (options.autoExposure()) { exposureState = exposureMeter.render(scene); }
                 else { exposureMeter.close(); }
             }
             boolean bloom = options.bloom() && options.bloomStrength() > 0;
             if (bloom) {
+                downsample.setSampler("ExposureState", exposureState != 0 ? exposureState : scene.texture());
+                downsample.safeGetUniform("Exposure").set(Math.clamp(exposure, 0.1f, 4));
+                downsample.safeGetUniform("AutoExposure").set(exposureState != 0 ? 1 : 0);
                 HdrColorTarget source = scene;
                 for (int i = 0; i < down.length; i++) {
                     down[i].bind();
-                    downsample.setSampler("Source", source.texture());
-                    downsample.safeGetUniform("SourceTexel").set(1.0f / source.width, 1.0f / source.height);
-                    downsample.safeGetUniform("Extract").set(i == 0 ? 1 : 0);
-                    downsample.safeGetUniform("Threshold").set(options.bloomThreshold());
-                    FullscreenPass.draw(downsample);
+                    ShaderInstance reduction = i == down.length - 1 ? coarse : downsample;
+                    reduction.setSampler("Source", source.texture());
+                    reduction.safeGetUniform("TargetSize").set((float) down[i].width, (float) down[i].height);
+                    reduction.safeGetUniform("Extract").set(i == 0 ? 1 : 0);
+                    reduction.safeGetUniform("Threshold").set(options.bloomThreshold());
+                    FullscreenPass.draw(reduction);
                     source = down[i];
                 }
                 // Each level combines normalized energy from its own band and a wider band.
                 // No additive blending or framebuffer feedback is required.
                 for (int i = down.length - 2; i >= 0; i--) {
                     up[i].bind();
-                    upsample.setSampler("Source", source.texture());
-                    upsample.setSampler("DetailColor", down[i].texture());
-                    upsample.safeGetUniform("SourceTexel").set(1.0f / source.width, 1.0f / source.height);
-                    upsample.safeGetUniform("Scatter").set(0.35f + options.bloomRadius() * 0.55f);
-                    FullscreenPass.draw(upsample);
+                    ShaderInstance reconstruction = i == down.length - 2 ? wing : upsample;
+                    reconstruction.setSampler("Source", source.texture());
+                    reconstruction.setSampler("DetailColor", down[i].texture());
+                    reconstruction.safeGetUniform("SourceTexel").set(1.0f / source.width, 1.0f / source.height);
+                    reconstruction.safeGetUniform("Scatter").set(0.35f + options.bloomRadius() * 0.55f);
+                    reconstruction.safeGetUniform("FramePixelSize").set((float) scene.width, (float) scene.height);
+                    FullscreenPass.draw(reconstruction);
                     source = up[i];
                 }
             }
@@ -133,6 +164,7 @@ public final class CelestialBloomPipeline implements AutoCloseable {
             composite.setSampler("SceneColor", scene.texture());
             composite.setSampler("BloomColor", bloom ? up[0].texture() : scene.texture());
             composite.safeGetUniform("BloomStrength").set(bloom ? options.bloomStrength() : 0);
+            composite.safeGetUniform("Threshold").set(options.bloomThreshold());
             composite.safeGetUniform("Exposure").set(Math.clamp(exposure, 0.1f, 4));
             composite.setSampler("ExposureState", exposureState != 0 ? exposureState : scene.texture());
             composite.safeGetUniform("AutoExposure").set(exposureState != 0 ? 1 : 0);
@@ -144,21 +176,24 @@ public final class CelestialBloomPipeline implements AutoCloseable {
     private void ensureTargets(int width, int height, int levels) {
         if (scene != null && scene.width == width && scene.height == height && down.length == levels) { return; }
         close();
-        scene = new HdrColorTarget(width, height);
+        scene = new HdrColorTarget(width, height, GL30.GL_RGBA32F);
         down = new HdrColorTarget[levels];
         up = new HdrColorTarget[levels - 1];
         for (int i = 0; i < levels; i++) {
             width = Math.max(1, width / 2);
             height = Math.max(1, height / 2);
-            down[i] = new HdrColorTarget(width, height);
-            if (i < levels - 1) { up[i] = new HdrColorTarget(width, height); }
+            down[i] = new HdrColorTarget(width, height, GL30.GL_RGBA32F);
+            if (i < levels - 1) { up[i] = new HdrColorTarget(width, height, GL30.GL_RGBA32F); }
         }
     }
 
     /** Releases only owned GPU attachments. May be repeated on resize, reload, logout and shutdown. */
     @Override
     public void close() {
-        if (exposureMeter != null) { exposureMeter.close(); }
+        if (exposureMeter != null) {
+            if (ownsExposure) { exposureMeter.close(); }
+            else { exposureMeter.retire(scene); }
+        }
         if (scene != null) { scene.close(); scene = null; }
         for (var target : down) { if (target != null) { target.close(); } }
         for (var target : up) { if (target != null) { target.close(); } }

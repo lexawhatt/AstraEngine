@@ -116,6 +116,35 @@ vec3 earthCloudSystem(vec3 n, vec3 center, float radiusKm, float rotation, float
             flowFootprint, footprintKm, activeTypes);
 }
 
+// Exact algebraic factorization: these fixed authored systems depend only on the already advected
+// direction and footprint. Seasonal background, altitude-dependent detail and final activity stay direct.
+vec3 earthCloudSystemsDirect(vec3 n, float regional, float broken, float footprintKm, vec3 activeTypes) {
+    vec3 region = vec3(0.0);
+    region = max(region, earthCloudSystem(n, vec3(0.590807258, 0.743144825, -0.314137791), 2100.0, -0.30, 1.00, false, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystem(n, vec3(0.450266299, -0.681998360, 0.576314582), 1900.0, 1.10, 0.90, false, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystem(n, vec3(-0.293892626, 0.809016994, 0.509036960), 2300.0, 0.80, 0.85, false, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystem(n, vec3(-0.430108863, -0.766044443, -0.477684286), 1800.0, -0.70, 0.90, false, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystem(n, vec3(-0.262002630, 0.642787610, -0.719846310), 1500.0, 2.20, 0.70, false, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystem(n, vec3(-0.859521021, 0.292371705, 0.419216413), 800.0, 0.40, 0.80, true, vec2(regional, broken), footprintKm, activeTypes));
+    return region;
+}
+
+#ifdef EARTH_WEATHER_CACHE
+#moj_import <astraengine:earth_cloud_system_cache.glsl>
+#endif
+
+vec3 earthCloudSystems(vec3 n, float regional, float broken, float footprintKm, vec3 activeTypes) {
+#ifdef EARTH_WEATHER_CACHE
+    vec3 cached;
+    float weight = earthCloudSystemCache(n, footprintKm, cached);
+    if (weight >= 1.0) { return cached * activeTypes; }
+    if (weight > 0.0) {
+        return mix(earthCloudSystemsDirect(n, regional, broken, footprintKm, activeTypes), cached * activeTypes, weight);
+    }
+#endif
+    return earthCloudSystemsDirect(n, regional, broken, footprintKm, activeTypes);
+}
+
 vec3 earthCloudRegion(vec3 pointKm, float footprintKm, vec3 activeTypes) {
     vec3 n = normalize(pointKm + vec3(CloudWind.x, 0, CloudWind.y) * 10.0);
     float longitude = atan(n.z, n.x);
@@ -131,12 +160,7 @@ vec3 earthCloudRegion(vec3 pointKm, float footprintKm, vec3 activeTypes) {
             tropical * (0.30 + 0.40 * broken), tropical * smoothstep(0.40, 0.76, broken) * 0.75);
     region = earthCloudActiveMass(pointKm + vec3(CloudWind.x, 0, CloudWind.y) * 10.0,
             pointKm + vec3(CloudWind.x, 0, CloudWind.y) * 10.0, region, footprintKm, footprintKm, activeTypes);
-    region = max(region, earthCloudSystem(n, vec3(0.590807258, 0.743144825, -0.314137791), 2100.0, -0.30, 1.00, false, vec2(regional, broken), footprintKm, activeTypes));
-    region = max(region, earthCloudSystem(n, vec3(0.450266299, -0.681998360, 0.576314582), 1900.0, 1.10, 0.90, false, vec2(regional, broken), footprintKm, activeTypes));
-    region = max(region, earthCloudSystem(n, vec3(-0.293892626, 0.809016994, 0.509036960), 2300.0, 0.80, 0.85, false, vec2(regional, broken), footprintKm, activeTypes));
-    region = max(region, earthCloudSystem(n, vec3(-0.430108863, -0.766044443, -0.477684286), 1800.0, -0.70, 0.90, false, vec2(regional, broken), footprintKm, activeTypes));
-    region = max(region, earthCloudSystem(n, vec3(-0.262002630, 0.642787610, -0.719846310), 1500.0, 2.20, 0.70, false, vec2(regional, broken), footprintKm, activeTypes));
-    region = max(region, earthCloudSystem(n, vec3(-0.859521021, 0.292371705, 0.419216413), 800.0, 0.40, 0.80, true, vec2(regional, broken), footprintKm, activeTypes));
+    region = max(region, earthCloudSystems(n, regional, broken, footprintKm, activeTypes));
     return clamp(region * (0.65 + earthCloudCoverage(pointKm) * 0.65) * (0.8 + broken * 0.4), 0.0, 1.0);
 }
 

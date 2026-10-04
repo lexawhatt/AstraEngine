@@ -9,6 +9,7 @@ vec3 safeUnit(vec3 value, vec3 fallback) {
     return squared > 1e-18 ? value * inversesqrt(squared) : fallback;
 }
 
+#ifndef ASTRA_CANONICAL_SOL
 vec3 perpendicularAxis(vec3 axis) {
     vec3 reference = abs(axis.y) < 0.8 ? vec3(0, 1, 0) : vec3(1, 0, 0);
     return safeUnit(cross(axis, reference), vec3(0, 0, 1));
@@ -200,3 +201,4 @@ vec3 blackHoleRadiance(vec3 background, vec3 ray, int index, float pixelAngle) {
     color = mix(color, direct.rgb, direct.a);
     return color;
 }
+#endif

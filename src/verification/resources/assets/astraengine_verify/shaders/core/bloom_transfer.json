@@ -1,0 +1,41 @@
+{
+  "vertex": "astraengine_verify:bloom_transfer",
+  "fragment": "astraengine_verify:bloom_transfer",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "SceneColor"
+    },
+    {
+      "name": "BloomColor"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "Threshold",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "BloomStrength",
+      "type": "float",
+      "count": 1,
+      "values": [
+        4
+      ]
+    },
+    {
+      "name": "Mode",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    }
+  ]
+}

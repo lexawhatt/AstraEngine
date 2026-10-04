@@ -1,0 +1,50 @@
+{
+  "vertex": "astraengine_verify:earth_air",
+  "fragment": "astraengine_verify:earth_air",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "EarthOpticalColumns"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "ProbeRay",
+      "type": "float",
+      "count": 3,
+      "values": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "ProbeSun",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "EarthOpticsReady",
+      "type": "int",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "EarthOpticsRadius",
+      "type": "float",
+      "count": 1,
+      "values": [
+        6371
+      ]
+    }
+  ]
+}

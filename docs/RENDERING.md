@@ -117,18 +117,39 @@ near; this is artistic radiative transfer, not a full physical light solver.
 
 ## Celestial HDR and bloom
 
-Rocket cosmos and the automatic Overworld sky render into owned linear RGBA16F
-attachments. A soft-knee bright extract feeds a 4/5/6-level downsample/upsample
-pyramid at low/balanced/high quality. Composition applies exposure once, preserves
-emission hue through a highlight shoulder, and converts the result for display.
+Rocket cosmos and the automatic Overworld sky render into owned linear RGBA32F
+attachments. Scene, bloom and camera-meter storage retain both faint stellar radiance
+and the bright solar disc. Cloud transport targets remain RGBA16F. A soft-knee bright
+extract feeds a 4/5/6-level downsample/upsample pyramid at low/balanced/high quality.
+Composition applies exposure once, then a per-channel highlight shoulder and display
+conversion. Strong highlights can approach white. The foreground transport bridge
+uses the matching inverse for already shaded host display pixels; geographic
+material colors are decoded separately as bounded reflectance.
 Physical catalog radii stay unchanged. The Overworld has an explicit apparent
 Sun scale (default 3); Rocket Mode retains physical angular sizes. Bloom is a
 separate image-space optical effect.
 
-The private cosmos HDR attachment uses alpha as bloom eligibility. Captured host
-Earth materials decode display white through the highlight shoulder; those large
-values are excluded from bright extraction so snow does not become an emissive
-halo. Other celestial inputs retain eligibility one, and final sky composition
+Bloom transfers a bounded fraction of extracted light into the blurred image:
+`Lout = Lscene + 0.01 * strength * (blur(extract) - extract)`. It does not add a
+second copy of the bright source. Extraction occurs before downsampling, and the
+same extraction function removes light from the source during composition.
+The default strength redistributes 0.65 percent; the maximum redistributes 4 percent.
+Screen-edge clamping limits global flux conservation for offscreen halos.
+The coarsest reconstruction uses a circular wing in full-frame pixel units, including
+odd and rectangular targets. Its boundary mapping folds negative coordinates before
+integer remainder, avoiding undefined GLSL behavior and mirrored secondary highlights.
+
+The healthy Sol view has a separately registered shader compiled from the same shared
+material, with unreachable eruption, black-hole and pulsar paths excluded. Only an exact
+match to the immutable canonical Sol descriptor and the synchronized healthy source
+selects it. Depletion, collapse, the flash, remnants, historical Sol definitions and
+other systems use the complete program. A missing optimized program falls back to the
+complete material; Minecraft owns both programs and replaces them on resource reload.
+
+The private cosmos HDR attachment uses alpha as bloom eligibility. Geographic
+Earth materials are excluded from bright extraction so reflected snow does not
+become an emissive halo. Actual observed block emission retains separate eligibility.
+Other celestial inputs retain eligibility one, and final sky composition
 still writes opaque alpha. This metadata is not host-world transparency. Sunlight,
 atmosphere and exposure continue to shade the non-emissive surface.
 
@@ -164,6 +185,12 @@ mesh remains valid across altitude-band transfers on the same cube face. The
 camera and observer position use the chart offset and the synchronized Earth
 rotation, including during inspection flight. Planetary opacity does not change
 physical body radii. An active pack retains ownership of the Overworld sky.
+Native composition skips the expensive galaxy background only for rays proven to
+be completely covered by canonical Earth. Near-orbit and surface views use the
+same conservative relief shell, pixel-coverage bounds and floating-point margin;
+uncertain rays retain the full background. This changes no terrain or cloud sample
+budget. Each draw explicitly selects its render context, and active shader packs
+retain the previous distant-only eligibility.
 In separate upper Earth chart dimensions, the same16-to48km blend runs after pack
 finalization. It mixes complete display colors only where host depth is clear;
 pack terrain and other written depth remain untouched. Partial opacity is applied
@@ -177,14 +204,17 @@ it does not gain deferred materials, transparent relighting or GI from this chan
 ## Planetary atmosphere and camera exposure
 
 The [Earth optical model](EARTH_ATMOSPHERE.md) integrates the spherical air column
-and solar transmission before display composition. Canonical Earth clouds share
+and solar transmission before display composition. Bound Earth charts use the
+same optical coefficients, physical radius, spherical horizon and solar source
+as orbit, including when clouds are disabled. Unbound host worlds retain their
+existing atmosphere presentation. Canonical Earth clouds share
 a body-fixed density field between the surface sky, distant terrain and orbit.
 Their shadows affect the analytic and distant planetary surface, while their
 volume obscures the host scene using its copied depth. Individual Minecraft
 blocks do not yet receive spatial cloud shadows. Local block emission remains
 owned by the host and is not darkened as a substitute for those shadows.
 
-Orbital views also provide an optional camera meter:
+The surface sky and orbital view share an optional camera meter:
 
 ```text
 /astra-render auto-exposure true
@@ -198,16 +228,69 @@ applied separately to the stars, atmosphere, clouds or terrain. The hand, HUD,
 Minecraft block rendering and shader-pack materials retain their own rendering.
 `auto-exposure false` restores fixed exposure and retires the adaptation history.
 
-The GPU uses a bounded 256-by-256 stratified sample grid and reduces luminance to
-one pixel. A geometric mean with a capped arithmetic floor keeps a bright crescent
-from being ignored against black space. Meter gain is limited to 1/64..4 and adapts
-in logarithmic stops, with faster darkening than brightening. Resource reload,
+One client-owned camera locks its gain at the beginning of a host frame. Surface
+sky, orbital sky, owned distant Earth materials and foreground cloud radiance use
+that same gain. At frame end,
+the meter samples the linear blend of the two celestial HDR sources using the
+actual surface-transition opacity and adapts once for the next frame. It borrows
+the existing scene textures; no extra full-frame blend target is allocated. The
+first frame after resetting history uses fixed exposure. The existing transition
+still blends completed display images; this does not make the host LDR path a
+single physical HDR composition.
+
+Earth's captured material palette is a display-encoded reflectance proxy, not
+an already shaded camera image. Its gamma-2.2 decode is bounded at 0.90; the
+neutral cloud-particle coefficient is 0.95. Both consume the same relative solar
+irradiance. These are declared renderer approximations, not measured spectral
+albedos. The native distant Earth mesh uses the orbital Sun direction, direct
+transmission, diffuse sky irradiance and water reflection before the shared
+display transform. It borrows existing optical storage and camera history.
+The nearby voxel join retains host display lighting and transitions to the owned
+material between 0.9 and 1.8 times the host far plane. Native landscape remains
+an LDR target, retains its earlier display-space haze approximation, and does not
+contribute a complete linear terrain image to the celestial meter. These limits
+remain part of visual qualification.
+
+The GPU reduces every HDR scene pixel through bounded 4-by-4 blocks into one
+pixel. Additive statistics retain total linear luminance, pixel count and a
+geometric mean weighted by the square root of luminance. This subject-metering
+heuristic prevents black space from dominating a resolved planetary scene.
+Its effective-coverage estimate smoothly fades subject weighting between 0.1%
+and 5%; an all-pixel arithmetic-luminance floor retains tiny bright sources.
+These are camera-policy choices, not measured sensor characteristics. Uniform
+fields retain their luminance, and scaling an unchanged scene shifts exposure
+by the corresponding number of stops. Changing scene composition can also change
+the meter's weighting. Odd edge pixels and small sources are never skipped.
+
+Meter gain is bounded to -20..20 stops and adapts in logarithmic stops, with
+0.35-second darkening and 1.5-second brightening response constants. Active slow
+frames retain elapsed-time response with a one-second suspension ceiling; paused
+or unrendered frames do not accumulate adaptation time. Resource reload,
 resize and disconnect release its private targets; no production GPU readback is
 needed. If allocation fails, the renderer retains fixed exposure until reload.
 This follows the [luminance metering approach described by Filament](https://google.github.io/filament/main/filament.html#imagingpipeline/physicallybasedcamera/automaticexposure),
 using renderer-relative radiance. It does not claim calibrated ISO, shutter speed,
 sensor noise, motion blur or a complete photographic camera model. The existing
-stellar background has not become a measured photometric catalog.
+stellar background has not become a measured photometric catalog. Resolved stellar
+discs and unresolved catalog-star kernels share an integrated-flux convention tied
+to the existing Earth solar irradiance reference. Procedural galaxy radiance has an
+explicit artistic calibration; it is not a measured sky survey.
+
+When canonical Sol Earth is the final visible body and atmosphere, with no lens
+and the observer above the cloud shell, the main terrain draw captures its actual
+mapped endpoint and clear-air color together. Cloud transport uses that endpoint
+at full viewport resolution, then combines premultiplied radiance and transmittance
+with the same-frame surface. It does not march terrain a second time or reconstruct
+thin clouds from neighboring low-resolution pixels. The two owned color/depth
+targets use about 63.3 MiB at 1920 by 1080. Allocation failure uses direct integration.
+
+Other eligible orbital views retain the conservative nominal half-resolution pass
+above 24 km: shell, depth and terrain checks select reconstruction or direct
+integration. Uncertain foreground geometry and nearby observers remain on the
+appropriate direct path. Both paths share weather, solar source and air transport;
+there is no simulation state or temporal history. Resize, reload and logout release
+owned targets. These choices preserve coverage, but do not establish a frame-rate
+guarantee or complete the ongoing cloud appearance work.
 
 ## Celestial lens and disk
 
@@ -356,9 +439,15 @@ pixel-unpack state and uses the existing layered fallback on failure. It is not 
 Minecraft-owned registered texture or a source of simulation state.
 At `AFTER_WEATHER`, the renderer preserves opaque world depth before Minecraft's
 Fabulous transparency resolve can replace it with fullscreen-quad depth.
+Native distant terrain receives its cloud transport immediately after its
+`AFTER_SKY` draw, before the already-clouded orbital image is blended over it.
+This early composition uses only the native terrain's current depth.
 At `AFTER_LEVEL`, a second RGBA16F transport target integrates only up to that preserved
 opaque scene depth, then composes with depth-aware reconstruction before the local
-GLSL editor effect. Sky pixels are excluded from this second composition. The
+GLSL editor effect. It never reuses native terrain depth, so the orbital background
+does not receive clouds twice during the surface transition. Pixels without host
+depth retain their exact color. Both passes reuse the same transport attachments
+and frame-locked camera gain. The
 renderer owns these two targets plus a full-size color/depth copy, preserves host
 depth, and releases attachments on reload, resize, logout and deactivation.
 No temporal history or offscreen terrain shadow map is maintained.
@@ -435,6 +524,13 @@ through moving-origin rebases. A 128 m movement threshold requests a replacement
 old valid geometry remains visible while it is built. No new terrain identity or
 world generation authority is introduced.
 
+The orbital height cache retains four 513-square detail tiles. Their sampling
+spacing expands in bounded powers of two with the geometric horizon, with
+hysteresis and one cancellable background request. Heights and spacing install
+atomically; ground-level sampling is unchanged. Shading normals use the represented
+cell size to avoid differentiating the coarse bilinear field at a sub-cell scale.
+This changes presentation coverage and shading, not saved heights or collision.
+
 The flat-to-tangent join runs from 512 m to 32.768 km with a smooth weight in
 logarithmic radius. At a cube corner the storage chart can stretch radial distances
 by three; a smoothstep in linear radius can fold triangles while removing that
@@ -459,7 +555,10 @@ state before yielding to nearby geometry. Missing/unmeshed terrain retains the
 background; these checks never request chunk generation. The far-plane bound is
 also capped by native render distance.
 Background water remains beneath translucent host fluids. Looking down from an
-upper band retains the geographic ground below that band.
+upper band retains the geographic ground below that band. At or above 48 km, a
+ready opaque Earth sky can suppress the hidden geographic background in the same
+render event. Its mesh and targets remain available for descent. Missing programs
+retain the background, and shader-pack composition never enables this suppression.
 
 Distant Horizons integration is retired. Native geographic geometry and actual
 host chunks provide the planetary view; no additional masking fog is introduced.

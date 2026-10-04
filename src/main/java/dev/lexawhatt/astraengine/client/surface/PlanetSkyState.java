@@ -48,8 +48,10 @@ public final class PlanetSkyState {
         var tangent = chart.tangentFrame(camera.x, camera.z, altitude);
         SpaceVector sun = source == null ? new SpaceVector(0, -1, 0)
                 : tangent.toLocalDirection(frame.toBodyDirection(source));
+        // The synchronized luminosity already contains the diagnostic flash's incident source.
+        // Keep planetary surface lighting on the same source as orbital/cloud transport.
         double incident = source == null ? 0 : system.id().equals("sol")
-                ? Math.max(0, solar.visual().luminosity() + solar.visual().flash() * .6) : 1;
+                ? Math.max(0, solar.visual().luminosity()) : 1;
         double density = profile.atmosphereDensity(altitude);
         double direct = Math.clamp(sun.y() * 4 + .015, 0, 1) * incident;
         var airless = new SpaceVector(direct, direct, direct);

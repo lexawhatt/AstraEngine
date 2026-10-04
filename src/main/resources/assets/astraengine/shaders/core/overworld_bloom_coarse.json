@@ -1,0 +1,23 @@
+{
+  "vertex": "astraengine:space",
+  "fragment": "astraengine:celestial_bloom_coarse",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "Source"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "TargetSize",
+      "type": "float",
+      "count": 2,
+      "values": [
+        30,
+        16
+      ]
+    }
+  ]
+}

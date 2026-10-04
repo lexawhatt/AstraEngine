@@ -46,11 +46,22 @@ final class EarthCoreScenario {
     private static final EarthCoreShader.Mode[] ORDER = {EarthCoreShader.Mode.ORIGINAL, EarthCoreShader.Mode.DISABLED,
             EarthCoreShader.Mode.ENABLED, EarthCoreShader.Mode.REGISTERED, EarthCoreShader.Mode.PREDICATE,
             EarthCoreShader.Mode.REGISTERED, EarthCoreShader.Mode.ENABLED, EarthCoreShader.Mode.DISABLED, EarthCoreShader.Mode.ORIGINAL};
-    private static final String[] POSES = {"disc-day", "100km-day-horizon", "100km-front", "px-450km", "nx-499999m",
+    private static final String[] BASE_POSES = {"disc-day", "100km-day-horizon", "100km-front", "px-450km", "nx-499999m",
             "pz-500km", "nz-500001m", "north-100km", "south-450km", "below-threshold-99999m", "inside-earth",
             "low-quality", "high-quality", "unmapped", "no-continental", "no-bodies", "lens", "ground", "off-earth", "bad-radius"};
-    private static final double[] ALTITUDES = {9556500, 100000, 100000, 450000, 499999, 500000, 500001, 100000, 450000,
+    private static final double[] BASE_ALTITUDES = {9556500, 100000, 100000, 450000, 499999, 500000, 500001, 100000, 450000,
             99999, -100, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000};
+    private static final String[] NEAR_POSES = {"20km-front", "20km-convective", "100km-day-control", "px-10500m",
+            "nx-15km", "pz-30km", "nz-90km", "north-10100m", "south-20km", "below-shell-margin-10048m",
+            "inside-earth", "low-quality-20km", "high-quality-20km", "unmapped-20km", "no-continental-20km",
+            "no-bodies-20km", "lens-20km", "ground-20km", "off-earth-20km", "bad-radius-20km",
+            "old-threshold-99999m", "above-shell-margin-10050m", "at-outer-shell-10km", "inside-outer-shell-9999m"};
+    private static final double[] NEAR_ALTITUDES = {20000, 20000, 100000, 10500, 15000, 30000, 90000, 10100, 20000,
+            10048, -100, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 99999, 10050, 10000, 9999};
+    private final boolean near;
+    private final boolean singlePose;
+    private final String[] poses;
+    private final double[] altitudes;
     private final Minecraft game = Minecraft.getInstance();
     private final dev.lexawhatt.astraengine.cosmos.CosmosSystem system = CosmosGenerator.sol();
     private final CloudStatus previousClouds = game.options.cloudStatus().get();
@@ -81,8 +92,27 @@ final class EarthCoreScenario {
     private float[] heldWeather;
     private int[] registeredPixels, disabledPixels, enabledPixels;
     private float[] originalLinear, disabledLinear, enabledLinear;
+    private RuntimeException pendingIdentityFailure;
+    private final List<Integer> identityDifferenceComponents = new ArrayList<>();
 
-    EarthCoreScenario() {
+    EarthCoreScenario() { this(false); }
+
+    /** Verification-only extension: the registered production program remains the100km baseline. */
+    EarthCoreScenario(boolean near) {
+        this(near, -1);
+    }
+
+    /** Runs one existing pose when index is nonnegative; negative one retains the complete matrix. */
+    EarthCoreScenario(boolean near, int poseIndex) {
+        require(!RenderCompatibility.lateWorldPasses(), "Core context oracle requires native non-pack composition");
+        this.near = near; poses = near ? NEAR_POSES : BASE_POSES; altitudes = near ? NEAR_ALTITUDES : BASE_ALTITUDES;
+        require(poseIndex >= -1 && poseIndex < poses.length, "Invalid focused opaque-core pose");
+        singlePose = poseIndex >= 0;
+        if (singlePose) { pose = poseIndex; evidence.append("focusedPose=").append(poses[pose]).append('\n'); }
+        if (near) {
+            evidence.append("Near-core candidate above10km+FP shell margin; exact RGBA32F/display identity.\n")
+                    .append("Masks record actual body hit/coverage and executed background calls; no geometry reduction.\n");
+        }
         game.options.hideGui = true; game.options.fov().set(70); game.options.bobView().set(false);
         game.options.renderDistance().set(6); game.options.simulationDistance().set(5); game.options.broadcastOptions();
         game.options.framerateLimit().set(60);
@@ -94,7 +124,12 @@ final class EarthCoreScenario {
 
     boolean tick() throws Exception {
         try { return tickOwned(); }
-        catch (Exception exception) { restore(); throw exception; }
+        catch (Exception exception) {
+            evidence.append("failure=").append(exception).append('\n');
+            try { Files.writeString(output().resolve(prefix() + "failure.txt"), evidence); }
+            catch (java.io.IOException writeFailure) { exception.addSuppressed(writeFailure); }
+            restore(); throw exception;
+        }
     }
 
     private boolean tickOwned() throws Exception {
@@ -112,7 +147,7 @@ final class EarthCoreScenario {
             options = (RenderOptions) field(map.controller(), "options");
             map.onClose(); previousAutomatic = options.autoExposure(); previousExposure = options.exposure();
             options.setAutoExposure(false); options.setExposure(1); game.options.cloudStatus().set(CloudStatus.OFF);
-            diagnostic = new EarthCoreShader(false); original = new EarthCoreShader(true);
+            diagnostic = new EarthCoreShader(false, near); original = new EarthCoreShader(true, near);
             evidence.append(diagnostic.sourceHashes()).append(" dynamicSourceSubstitution=true\n");
             var server = game.getSingleplayerServer();
             pending = server.submit(() -> {
@@ -145,19 +180,21 @@ final class EarthCoreScenario {
             setPose(); next(); return false;
         }
         if (stage == 3) {
-            if (ticks < (mode == 0 ? 50 : 8) || System.nanoTime() - settledAt < (mode == 0 ? 2_000_000_000L : 250_000_000L) || !ready()) { return false; }
+            int minimumTicks = near && pose < 2 ? 40 : mode == 0 ? 50 : 8;
+            long minimumNanos = near && pose < 2 ? 5_000_000_000L : mode == 0 ? 2_000_000_000L : 250_000_000L;
+            if (ticks < minimumTicks || System.nanoTime() - settledAt < minimumNanos || !ready()) { return false; }
             clearQueries(); gpuMillis.clear(); frameMillis.clear(); previousFrame = 0;
             measuringAt = System.nanoTime(); windowStarted = java.time.Instant.now(); measuring = true; next(); return false;
         }
         if (stage == 4) {
-            if (System.nanoTime() - measuringAt < (pose < 3 && mode != 4 ? 4_000_000_000L : 250_000_000L)) { return false; }
+            if (System.nanoTime() - measuringAt < ((near ? pose < 2 : pose < 3) && mode != 4 ? 4_000_000_000L : 250_000_000L)) { return false; }
             measuring = false; capture();
             if (++mode == 3 && state() != EarthCoreShader.State.NORMAL) { mode++; }
             if (mode == 5 && pose >= 3) { mode = ORDER.length; }
             if (mode == ORDER.length) {
                 mode = 0;
-                if (++pose == POSES.length) {
-                    Files.writeString(output().resolve("earth-core-results.txt"), evidence, StandardOpenOption.CREATE_NEW);
+                if (++pose == poses.length || singlePose) {
+                    Files.writeString(output().resolve(prefix() + "results.txt"), evidence, StandardOpenOption.CREATE_NEW);
                     restore(); return true;
                 }
                 setPose();
@@ -168,14 +205,17 @@ final class EarthCoreScenario {
     }
 
     private void setPose() {
+        pendingIdentityFailure = null;
+        identityDifferenceComponents.clear();
         var earth = system.bodies().stream().filter(body -> body.id().equals("earth")).findFirst().orElseThrow();
         var center = system.positionAt(earth, 0);
         var sun = center.multiply(-1).normalized();
         var bodyFrame = SurfaceDefinition.find("sol", "earth").orElseThrow().frame(system, 0, 0);
         expectedSun = bodyFrame.toBodyDirection(sun);
         var normal = sun;
-        if (pose == 2) {
-            double latitude = Math.toRadians(48), azimuth = Math.toRadians(-28);
+        if (near ? pose <= 1 : pose == 2) {
+            double latitude = Math.toRadians(near && pose == 1 ? 35 : 48);
+            double azimuth = Math.toRadians(near && pose == 1 ? 1 : -28);
             normal = bodyFrame.toSystemDirection(new SpaceVector(Math.cos(latitude) * Math.cos(azimuth),
                     Math.sin(latitude), Math.cos(latitude) * Math.sin(azimuth)));
         }
@@ -187,26 +227,27 @@ final class EarthCoreScenario {
             };
             normal = bodyFrame.toSystemDirection(axis);
         }
-        double altitude = ALTITUDES[pose];
+        double altitude = altitudes[pose];
         var quality = pose == 11 ? RenderOptions.Quality.LOW : pose == 12 ? RenderOptions.Quality.HIGH : RenderOptions.Quality.BALANCED;
         while (options.quality() != quality) { options.cycleQuality(); }
         observer = center.add(normal.multiply(earth.radiusMeters() + altitude));
         SpaceVector forward = normal.multiply(-1);
-        if (pose != 0 && pose != 2 && pose != 10) {
-            double horizontal = earth.radiusMeters() / (earth.radiusMeters() + altitude);
-            forward = perpendicular(normal).multiply(horizontal).subtract(normal.multiply(Math.sqrt(1 - horizontal * horizontal)));
-        } else if (pose == 2) {
+        boolean oblique = near ? pose <= 1 : pose == 2;
+        if (oblique) {
             var horizontal = sun.subtract(normal.multiply(normal.dot(sun))).normalized();
             forward = horizontal.multiply(.96).subtract(normal.multiply(.28));
+        } else if ((near || pose != 0) && pose != 10) {
+            double horizontal = earth.radiusMeters() / (earth.radiusMeters() + altitude);
+            forward = perpendicular(normal).multiply(horizontal).subtract(normal.multiply(Math.sqrt(1 - horizontal * horizontal)));
         }
         orientation = FlightOrientation.fromAngles(Math.toDegrees(Math.atan2(-forward.x(), forward.z())),
                 Math.toDegrees(Math.asin(-forward.y())), 0);
-        if (pose != 0 && pose != 10) {
+        if ((near || pose != 0) && pose != 10) {
             var up = normal.subtract(forward.multiply(normal.dot(forward))).normalized();
             orientation = orientation.rotateLocal(0, 0,
                     Math.toDegrees(Math.atan2(-up.dot(orientation.left()), up.dot(orientation.up()))));
         }
-        evidence.append("pose=").append(POSES[pose]).append(" observer=").append(observer)
+        evidence.append("pose=").append(poses[pose]).append(" observer=").append(observer)
                 .append(" orientation=").append(orientation).append(" altitudeMeters=").append(altitude)
                 .append(" terrainVersion=").append(ContinentalTerrain.CURRENT_VERSION).append('\n');
         settledAt = System.nanoTime();
@@ -217,7 +258,7 @@ final class EarthCoreScenario {
         var continental = field(renderer, "continental");
         if ((int) field(optics, "texture") == 0 || field(optics, "pending") != null
                 || (int) field(continental, "globe") == 0 || field(continental, "pending") != null) { return false; }
-        if (pose != 0 && (field(continental, "grid") == null
+        if ((near || pose != 0) && (field(continental, "grid") == null
                 || Arrays.stream((int[]) field(continental, "tiles")).anyMatch(texture -> texture == 0))) { return false; }
         var sun = activeShader().getUniform("EarthCloudSun").getFloatBuffer();
         return new SpaceVector(sun.get(0), sun.get(1), sun.get(2)).distance(expectedSun) < .000002;
@@ -262,17 +303,29 @@ final class EarthCoreScenario {
     private void capture() throws Exception {
         var windowEnded = java.time.Instant.now();
         collectQueries();
-        String name = POSES[pose] + "-" + mode + "-" + ORDER[mode].name().toLowerCase(Locale.ROOT);
+        String name = poses[pose] + "-" + mode + "-" + ORDER[mode].name().toLowerCase(Locale.ROOT);
         evidence.append(name).append(" windowStartUtc=").append(windowStarted).append(" windowEndUtc=").append(windowEnded).append('\n');
-        if (pose < 3 && mode != 4) { summarize(name, "presentedFrames", frameMillis); summarize(name, "cosmosGpu", gpuMillis); }
+        if ((near ? pose < 2 : pose < 3) && mode != 4) { summarize(name, "presentedFrames", frameMillis); summarize(name, "cosmosGpu", gpuMillis); }
+        evidence.append(name).append(" warmWallMs=").append((measuringAt - settledAt) / 1e6)
+                .append(" nearExtension=").append(near).append('\n');
         evidence.append(name).append(" pendingDiscarded=").append(queries.size()).append(" quality=").append(options.quality())
                 .append(" state=").append(state()).append(" viewport=").append(game.getWindow().getWidth()).append('x')
                 .append(game.getWindow().getHeight()).append(" scope=actual-Cosmos-HDR-bloom-composition\n");
         clearQueries();
+        require(!RenderCompatibility.lateWorldPasses(), "Render context changed during the native core oracle");
+        var program = ORDER[mode] == EarthCoreShader.Mode.ORIGINAL ? original : diagnostic;
+        int expectedContext = ORDER[mode] == EarthCoreShader.Mode.REGISTERED ? 1
+                : ORDER[mode] == EarthCoreShader.Mode.ORIGINAL || !near ? -1
+                : (ORDER[mode] == EarthCoreShader.Mode.ENABLED || ORDER[mode] == EarthCoreShader.Mode.PREDICATE)
+                        && state() != EarthCoreShader.State.GROUND ? 1 : 0;
+        evidence.append(name).append(" appliedNativeContext=").append(program.appliedContext())
+                .append(" expectedContext=").append(expectedContext)
+                .append(" legacySourceHasNoContext=").append(expectedContext == -1).append('\n');
+        require(program.appliedContext() == expectedContext, "Core draw did not consume the expected render context");
         float[] linear = readLinear();
         int[] pixels;
         try (var image = Screenshot.takeScreenshot(game.getMainRenderTarget())) {
-            image.writeToFile(output().resolve("earth-core-" + name + ".png"));
+            image.writeToFile(output().resolve(prefix() + name + ".png"));
             pixels = new int[image.getWidth() * image.getHeight()];
             for (int y = 0; y < image.getHeight(); y++) {
                 for (int x = 0; x < image.getWidth(); x++) { pixels[y * image.getWidth() + x] = image.getPixelRGBA(x, y); }
@@ -285,7 +338,16 @@ final class EarthCoreScenario {
             compare(name + "-original", originalLinear, linear, registeredPixels, pixels, null);
         }
         if (mode == 4) {
-            int guarded = 0, covered = 0, partial = 0;
+            for (int component : identityDifferenceComponents) {
+                int pixel = component / 4, at = pixel * 4;
+                evidence.append(name).append(" priorDifference component=").append(component)
+                        .append(" pixelX=").append(pixel % game.getWindow().getWidth())
+                        .append(" pixelYBottom=").append(pixel / game.getWindow().getWidth())
+                        .append(" guard=").append(linear[at]).append(" actualHitPositive=").append(linear[at + 1])
+                        .append(" actualCoverageExactlyOne=").append(linear[at + 2])
+                        .append(" backgroundCalled=").append(linear[at + 3]).append('\n');
+            }
+            int guarded = 0, covered = 0, partial = 0, backgroundCalls = 0;
             for (int pixel = 0; pixel < linear.length / 4; pixel++) {
                 int at = pixel * 4;
                 require(Float.isFinite(linear[at]) && Float.isFinite(linear[at + 3]), "Nonfinite predicate output");
@@ -295,20 +357,34 @@ final class EarthCoreScenario {
                             "FALSE OPAQUE GUARD " + name + " pixel=" + pixel + " hit=" + linear[at + 1] + " exactlyCovered=" + linear[at + 2] + " coverage=" + linear[at + 3]);
                 }
                 if (linear[at + 2] == 1) { covered++; }
-                if (linear[at + 3] > 0 && linear[at + 3] < 1) { partial++; }
+                if (near) {
+                    require(linear[at + 3] == (linear[at] == 1 ? 0 : 1),
+                            "Background execution disagrees with core rejection " + name + " pixel=" + pixel);
+                    if (linear[at + 3] == 1) { backgroundCalls++; }
+                } else if (linear[at + 3] > 0 && linear[at + 3] < 1) { partial++; }
             }
-            boolean disabled = pose == 9 || pose == 10 || pose >= 14;
+            boolean disabled = pose == 9 || pose == 10 || (pose >= 14 && pose <= 19) || near && pose >= 22;
             require(disabled ? guarded == 0 : guarded > 1000, "Unexpected guard eligibility " + name + ": " + guarded);
             evidence.append(name).append(" guardPixels=").append(guarded).append(" exactlyOpaquePixels=").append(covered)
-                    .append(" partialPixels=").append(partial).append(" falseGuards=0\n");
+                    .append(" partialPixels=").append(partial).append(" backgroundCalls=").append(backgroundCalls)
+                    .append(" falseGuards=0\n");
             compare(name + "-same-program", disabledLinear, enabledLinear, disabledPixels, enabledPixels, linear);
+            if (pendingIdentityFailure != null) { throw pendingIdentityFailure; }
         }
         require(GL11.glGetError() == GL11.GL_NO_ERROR, "Earth-core oracle left a GL error");
-        Files.writeString(output().resolve("earth-core-progress.txt"), evidence);
+        Files.writeString(output().resolve(prefix() + "progress.txt"), evidence);
     }
 
     private float[] readLinear() throws Exception {
         Object scene = field(field(renderer, "bloom"), "scene");
+        if (near) {
+            int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            try {
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, (int) field(scene, "texture"));
+                require(GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+                        == GL30.GL_RGBA32F, "Near-core identity requires the actual32F scene attachment");
+            } finally { GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture); }
+        }
         int width = (int) field(scene, "width"), height = (int) field(scene, "height");
         int oldFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int oldBuffer = GL11.glGetInteger(GL11.GL_READ_BUFFER), oldPack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
@@ -331,6 +407,49 @@ final class EarthCoreScenario {
     private void compare(String name, float[] reference, float[] actual, int[] referencePixels, int[] pixels, float[] mask) {
         double maxLinear = 0, maxRelative = 0; long displaySum = 0; int maxDisplay = 0, differingOutside = 0;
         require(reference.length == actual.length && pixels.length * 4 == actual.length, "Mismatched oracle resolution");
+        if (near) {
+            int differentLinear = 0, differentDisplay = 0;
+            double maxError = 0;
+            for (int at = 0; at < actual.length; at++) {
+                require(Float.isFinite(reference[at]) && Float.isFinite(actual[at]), "Nonfinite RGBA32F " + name);
+                if (Float.floatToRawIntBits(reference[at]) != Float.floatToRawIntBits(actual[at])) {
+                    if (differentLinear < 8) {
+                        evidence.append(name).append(" firstLinearDifference component=").append(at)
+                                .append(" before=").append(reference[at]).append(" after=").append(actual[at]).append('\n');
+                        if (!identityDifferenceComponents.contains(at) && identityDifferenceComponents.size() < 8) {
+                            identityDifferenceComponents.add(at);
+                        }
+                        if (mask != null) {
+                            int pixel = at / 4, start = pixel * 4;
+                            evidence.append(name).append(" differenceMask pixelX=").append(pixel % game.getWindow().getWidth())
+                                    .append(" pixelYBottom=").append(pixel / game.getWindow().getWidth())
+                                    .append(" guard=").append(mask[start]).append(" actualHitPositive=").append(mask[start + 1])
+                                    .append(" actualCoverageExactlyOne=").append(mask[start + 2])
+                                    .append(" backgroundCalled=").append(mask[start + 3]).append('\n');
+                        }
+                    }
+                    differentLinear++;
+                    maxError = Math.max(maxError, Math.abs((double) reference[at] - actual[at]));
+                }
+            }
+            for (int pixel = 0; pixel < pixels.length; pixel++) {
+                if (referencePixels[pixel] != pixels[pixel]) { differentDisplay++; }
+            }
+            evidence.append(name).append(" linearRgbaDifferentComponents=").append(differentLinear)
+                    .append(" displayDifferentPixels=").append(differentDisplay)
+                    .append(" maxLinearError=").append(maxError).append('\n');
+            if (differentLinear != 0 || differentDisplay != 0) {
+                var mismatch = new IllegalStateException("Near-core image identity failed " + name
+                        + ": RGBA32F components=" + differentLinear + " display pixels=" + differentDisplay);
+                if (mask == null && mode < 4) {
+                    // Keep the strict failure, but reach this same pose's existing predicate draw
+                    // before throwing so retained evidence identifies actual hit/coverage at the pixels.
+                    if (pendingIdentityFailure == null) { pendingIdentityFailure = mismatch; }
+                    evidence.append("Strict identity failure deferred only until this pose's predicate capture.\n");
+                } else { throw mismatch; }
+            }
+            return;
+        }
         for (int pixel = 0; pixel < pixels.length; pixel++) {
             for (int channel = 0; channel < 3; channel++) {
                 int at = pixel * 4 + channel; float a = reference[at], b = actual[at];
@@ -386,6 +505,8 @@ final class EarthCoreScenario {
         }
         NeoForge.EVENT_BUS.unregister(camera); NeoForge.EVENT_BUS.unregister(rendering); NeoForge.EVENT_BUS.unregister(frames);
     }
+
+    private String prefix() { return near ? "earth-core-near-" : "earth-core-"; }
 
     private Path output() throws java.io.IOException {
         var path = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(path); return path;

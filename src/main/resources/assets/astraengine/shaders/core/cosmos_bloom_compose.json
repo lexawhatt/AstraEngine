@@ -39,6 +39,14 @@
       "values": [
         0
       ]
+    },
+    {
+      "name": "Threshold",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
     }
   ]
 }

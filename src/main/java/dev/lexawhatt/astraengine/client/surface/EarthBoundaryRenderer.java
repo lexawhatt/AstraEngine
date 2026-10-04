@@ -81,7 +81,7 @@ public final class EarthBoundaryRenderer implements AutoCloseable {
         var chart = earth.cubeChart(game.level.dimension().location().toString()).orElse(null);
         if (chart == null) { clearGeometry(); return; }
         update(view);
-        if (view.complete() && sameContents(installed, view) && readyRevision != view.revision()) {
+        if (traversalReady(view)) {
             net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                     new dev.lexawhatt.astraengine.network.BoundaryReadyPayload(view.revision()));
             readyRevision = view.revision();
@@ -114,6 +114,11 @@ public final class EarthBoundaryRenderer implements AutoCloseable {
             RenderSystem.setShaderTexture(0, previousAtlas);
             RenderSystem.setShaderTexture(2, previousLight);
         }
+    }
+
+    private boolean traversalReady(EarthBoundarySnapshot view) {
+        return view.complete() && boundary.traversalRevision() == view.revision()
+                && sameContents(installed, view) && readyRevision != view.revision();
     }
 
     private void update(EarthBoundarySnapshot view) {

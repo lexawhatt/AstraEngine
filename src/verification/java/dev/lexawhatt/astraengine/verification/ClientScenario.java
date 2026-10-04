@@ -97,6 +97,18 @@ public final class ClientScenario {
     private MarsVisualScenario marsVisualScenario;
     private EarthAtmosphereVisualScenario earthAtmosphereVisualScenario;
     private EarthReliefCostScenario earthReliefCostScenario;
+    private AdaptiveReliefScenario adaptiveReliefScenario;
+    private MaterialCalibrationScenario materialCalibrationScenario;
+    private EarthWeatherCacheScenario weatherCacheScenario;
+    private EarthOrbitalCloudScenario earthOrbitalCloudScenario;
+    private EarthCloudSamplingScenario earthCloudSamplingScenario;
+    private SolBodiesScenario solBodiesScenario;
+    private CloudCostAttributionScenario cloudCostAttributionScenario;
+    private EarthEndpointScenario earthEndpointScenario;
+    private EarthSurfaceCoreScenario earthSurfaceCoreScenario;
+    private ProductionFlightPerformanceScenario productionFlightPerformanceScenario;
+    private SharedCameraScenario sharedCameraScenario;
+    private FlightUiScenario flightUiScenario;
     private EarthCoreScenario earthCoreScenario;
     private OrbitalSupernovaScenario orbitalSupernovaScenario;
     private EarthTravelScenario earthTravelScenario;
@@ -127,14 +139,29 @@ public final class ClientScenario {
     private void tick(ClientTickEvent.Post event) {
         if (finished) { return; }
         try {
-            require((System.nanoTime() - startedAt) < (phase.startsWith("surface-") || phase.startsWith("terrain-")
-                    || phase.startsWith("horizon-")
+            require((System.nanoTime() - startedAt) < (phase.equals("earth-production-performance") ? 2_100_000_000_000L
+                    : (phase.equals("earth-cloud-sampling") || phase.equals("earth-cloud-sampling-convective")) ? 1_560_000_000_000L
+                    : phase.startsWith("surface-") || phase.startsWith("terrain-")
+                    || phase.startsWith("horizon-") || (phase.equals("healthy-solar-cost") || (phase.equals("sol-bodies-cost") || (phase.equals("earth-cloud-cost-attribution") || (phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining")))))))
                     || phase.startsWith("earth-") || phase.startsWith("continental-") ? 900_000_000_000L
                     : phase.startsWith("seasonal") || phase.equals("volumetric")
                     || phase.equals("render-compat") || phase.equals("celestial-polish")
-                    || phase.equals("lunar-pulsar") || phase.equals("navigation") || phase.startsWith("pulsar-")
+                    || phase.equals("lunar-pulsar") || phase.equals("navigation") || phase.equals("flight-ui") || phase.startsWith("pulsar-")
                     ? 600_000_000_000L : 240_000_000_000L),
                     "Native fixture timed out at step " + step);
+            if (flightUiScenario != null) {
+                if (flightUiScenario.tick()) { finish(); }
+                return;
+            }
+            if (sharedCameraScenario != null) {
+                if (sharedCameraScenario.tick()) { finish(); }
+                return;
+            }
+            // An active recorder must see loading/UI failures even while the ordinary setup guard waits.
+            if (productionFlightPerformanceScenario != null) {
+                if (productionFlightPerformanceScenario.tick()) { finish(); }
+                return;
+            }
             if (!opened && !onboardingContinued && minecraft.getOverlay() == null
                     && minecraft.screen instanceof AccessibilityOnboardingScreen screen) {
                 Button proceed = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
@@ -223,7 +250,7 @@ public final class ClientScenario {
                         || phase.equals("cosmos") || phase.equals("cosmos-restart")
                         || phase.equals("solar") || phase.equals("solar-restart")
                         || phase.equals("seasonal") || phase.equals("seasonal-restart")
-                        || phase.equals("camera") || phase.equals("camera-restart") || phase.equals("celestial") || phase.equals("approach")
+                        || phase.equals("camera") || phase.equals("camera-restart") || phase.equals("flight-ui") || phase.equals("celestial") || phase.equals("approach")
                         || phase.equals("celestial-api") || phase.equals("celestial-api-restart")
                         || phase.equals("galactic") || phase.equals("galactic-restart")
                         || phase.equals("atlas") || phase.equals("atlas-restart")
@@ -233,12 +260,12 @@ public final class ClientScenario {
                         || phase.equals("lunar-pulsar") || phase.startsWith("pulsar-")) {
                     minecraft.options.guiScale().set(2);
                 }
-                if (phase.equals("create") || phase.equals("lighting") || phase.equals("editor")
-                        || phase.equals("cosmos") || phase.equals("solar") || phase.equals("camera") || phase.equals("audio")
+                if (phase.equals("earth-shared-camera") || phase.equals("earth-weather-cache-transport") || phase.startsWith("earth-material-calibration") || phase.equals("earth-relief-adaptive") || phase.equals("earth-production-performance") || phase.equals("stellar-camera-probe") || phase.equals("earth-air-source-probe") || phase.equals("earth-weather-cache-probe") || phase.equals("create") || phase.equals("lighting") || phase.equals("editor")
+                        || phase.equals("cosmos") || phase.equals("solar") || phase.equals("camera") || phase.equals("flight-ui") || phase.equals("audio")
                         || phase.equals("celestial") || phase.equals("approach") || phase.equals("celestial-api") || phase.equals("galactic") || phase.equals("atlas")
                         || phase.equals("ship-visual") || phase.equals("render-compat") || phase.equals("seasonal")
                         || phase.equals("solar-clouds") || phase.equals("volumetric") || phase.equals("celestial-polish")
-                        || phase.equals("earth-core-occlusion") || phase.equals("earth-relief-cost") || phase.equals("earth-orbital-supernova") || phase.equals("earth-cloud-ground") || (phase.equals("earth-atmosphere-transport") || phase.equals("earth-cloud-morphology")) || phase.equals("mars-visual") || phase.equals("earth-layer-diagnosis") || phase.equals("earth-platform-collision") || phase.equals("earth-inspection-ascent") || phase.equals("earth-journey-create") || phase.equals("earth-two-player-host") || phase.equals("earth-two-space-host") || phase.equals("surface-create") || phase.equals("surface-cancel") || phase.equals("surface-interrupt")
+                        || (phase.equals("earth-core-occlusion") || phase.equals("earth-core-near") || (phase.equals("earth-core-south") || (phase.equals("earth-surface-core") || phase.equals("earth-surface-core-foreground")))) || (phase.equals("earth-relief-cost") || phase.equals("earth-relief-bounds") || (phase.equals("earth-surface-lighting") || (phase.equals("earth-air-cost") || (phase.equals("healthy-solar-cost") || (phase.equals("sol-bodies-cost") || (phase.equals("earth-cloud-cost-attribution") || (phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"))))))))) || (phase.equals("earth-cloud-half-resolution") || (phase.equals("earth-cloud-sampling") || phase.equals("earth-cloud-sampling-convective")))) || phase.equals("earth-orbital-supernova") || (phase.equals("earth-cloud-ground") || phase.equals("earth-native-material") || phase.equals("earth-cloud-handoff") || phase.equals("earth-upper-air-landscape")) || (phase.equals("earth-atmosphere-transport") || phase.equals("earth-cloud-morphology")) || phase.equals("mars-visual") || phase.equals("earth-layer-diagnosis") || phase.equals("earth-platform-collision") || phase.equals("earth-inspection-ascent") || phase.equals("earth-journey-create") || phase.equals("earth-two-player-host") || phase.equals("earth-two-space-host") || phase.equals("surface-create") || phase.equals("surface-cancel") || phase.equals("surface-interrupt")
                         || phase.equals("surface-failures") || phase.equals("surface-boundaries")
                         || phase.equals("surface-frames-create") || phase.equals("terrain-create") || phase.equals("terrain-dh")
                         || phase.equals("horizon-create") || phase.equals("horizon-dh") || phase.equals("horizon-iris")
@@ -292,7 +319,7 @@ public final class ClientScenario {
             boolean galacticPhase = phase.equals("galactic") || phase.equals("galactic-restart");
             boolean celestialApiPhase = phase.equals("celestial-api") || phase.equals("celestial-api-restart");
             if (minecraft.player == null || minecraft.level == null || minecraft.getOverlay() != null
-                    || (minecraft.screen != null && !phase.equals("earth-core-occlusion") && !phase.equals("earth-relief-cost") && !phase.equals("earth-orbital-supernova") && !phase.equals("earth-cloud-ground") && !(phase.equals("earth-atmosphere-transport") || phase.equals("earth-cloud-morphology")) && !phase.equals("mars-visual") && !phase.equals("earth-layer-diagnosis") && !phase.equals("earth-platform-collision") && !phase.equals("earth-inspection-ascent") && !phase.startsWith("earth-journey-") && !phase.equals("earth-two-space-host") && !phase.startsWith("earth-two-player-host") && !phase.equals("navigation") && !phase.startsWith("earth-space-") && !phase.equals("earth-crossings") && !phase.equals("earth-underground") && !cameraPhase && !(editorPhase && (minecraft.screen instanceof SceneEditorScreen
+                    || (minecraft.screen != null && !phase.equals("earth-shared-camera") && !phase.equals("earth-weather-cache-transport") && !phase.startsWith("earth-material-calibration") && !phase.equals("earth-relief-adaptive") && !phase.equals("stellar-camera-probe") && !phase.equals("earth-air-source-probe") && !phase.equals("earth-weather-cache-probe") && !(phase.equals("earth-core-occlusion") || phase.equals("earth-core-near") || (phase.equals("earth-core-south") || (phase.equals("earth-surface-core") || phase.equals("earth-surface-core-foreground")))) && !(phase.equals("earth-relief-cost") || phase.equals("earth-relief-bounds") || (phase.equals("earth-surface-lighting") || (phase.equals("earth-air-cost") || (phase.equals("healthy-solar-cost") || (phase.equals("sol-bodies-cost") || (phase.equals("earth-cloud-cost-attribution") || (phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"))))))))) || (phase.equals("earth-cloud-half-resolution") || (phase.equals("earth-cloud-sampling") || phase.equals("earth-cloud-sampling-convective")))) && !phase.equals("earth-orbital-supernova") && !(phase.equals("earth-cloud-ground") || phase.equals("earth-native-material") || phase.equals("earth-cloud-handoff") || phase.equals("earth-upper-air-landscape")) && !(phase.equals("earth-atmosphere-transport") || phase.equals("earth-cloud-morphology")) && !phase.equals("mars-visual") && !phase.equals("earth-layer-diagnosis") && !phase.equals("earth-platform-collision") && !phase.equals("earth-inspection-ascent") && !phase.startsWith("earth-journey-") && !phase.equals("earth-two-space-host") && !phase.startsWith("earth-two-player-host") && !phase.equals("navigation") && !phase.startsWith("earth-space-") && !phase.equals("earth-crossings") && !phase.equals("earth-underground") && !cameraPhase && !(editorPhase && (minecraft.screen instanceof SceneEditorScreen
                             || minecraft.screen instanceof ShaderEditorScreen))
                             && !(phase.equals("surface-failures") && minecraft.screen instanceof DeathScreen)
                             && !((cosmosPhase || solarPhase || cameraPhase || celestialPhase || celestialPolishPhase || surfacePhase
@@ -305,6 +332,90 @@ public final class ClientScenario {
                 return;
             }
             ticks++;
+            if (phase.equals("flight-ui")) {
+                flightUiScenario = new FlightUiScenario();
+                return;
+            }
+            if (phase.equals("stellar-camera-probe")) {
+                if (ticks < 20) { return; }
+                if (step == 0 && minecraft.screen == null) {
+                    minecraft.player.connection.sendCommand("astra-flight map");
+                    step = 1;
+                    return;
+                }
+                if (step != 1 || !(minecraft.screen instanceof CosmosMapScreen map)) { return; }
+                var rendererField = map.controller().getClass().getDeclaredField("renderer");
+                rendererField.setAccessible(true);
+                var renderer = (dev.lexawhatt.astraengine.client.render.CosmosRenderer) rendererField.get(map.controller());
+                map.onClose();
+                Path result = minecraft.gameDirectory.toPath().resolve("evidence/stellar-camera-results.txt");
+                Files.createDirectories(result.getParent());
+                String cameraReport = ExposureGpuVerification.verify(renderer);
+                Files.writeString(result, cameraReport);
+                String meterReport = ExposureMeterCostGpuVerification.verify(renderer);
+                cameraReport += meterReport;
+                Files.writeString(result, cameraReport);
+                String eruptionReport = SolarEruptionGpuVerification.verify();
+                Files.writeString(result, cameraReport + eruptionReport);
+                String costReport = BloomCostGpuVerification.verify(renderer);
+                Files.writeString(result, cameraReport + eruptionReport + costReport);
+                String shapeReport = BloomShapeGpuVerification.verify(renderer);
+                Files.writeString(result.resolveSibling("stellar-bloom-shape-results.txt"), shapeReport);
+                finish();
+                return;
+            }
+            if (phase.equals("earth-weather-cache-probe")) {
+                if (ticks < 20) { return; }
+                if (step == 0 && minecraft.screen == null) {
+                    minecraft.player.connection.sendCommand("astra-flight map");
+                    step = 1;
+                    return;
+                }
+                if (step != 1 || !(minecraft.screen instanceof CosmosMapScreen map)) { return; }
+                var rendererField = map.controller().getClass().getDeclaredField("renderer");
+                rendererField.setAccessible(true);
+                var renderer = (dev.lexawhatt.astraengine.client.render.CosmosRenderer) rendererField.get(map.controller());
+                map.onClose();
+                // The scalar-system probe uses the actual renderer-owned immutable atlas, without a
+                // scene render or a normal-path cache enable. No solar/weather timeline is modified.
+                for (var declared : renderer.getClass().getDeclaredFields()) {
+                    if (declared.getName().equals("weatherSystemsEnabled")) {
+                        declared.setAccessible(true);
+                        require(!declared.getBoolean(renderer), "Coefficient probe must precede normal cache enable");
+                    }
+                }
+                var noiseField = renderer.getClass().getDeclaredField("cloudNoise");
+                noiseField.setAccessible(true);
+                Object noise = noiseField.get(renderer);
+                var upload = noise.getClass().getDeclaredMethod("ensureUploaded");
+                upload.setAccessible(true);
+                try (var saved = new dev.lexawhatt.astraengine.client.render.FullscreenPass(2)) {
+                    upload.invoke(noise);
+                }
+                Path output = minecraft.gameDirectory.toPath().resolve("evidence");
+                Files.createDirectories(output);
+                String report = EarthWeatherCacheGpuVerification.verify(renderer, output);
+                Files.writeString(output.resolve("earth-weather-cache-results.txt"), report);
+                finish();
+                return;
+            }
+            if (phase.equals("earth-air-source-probe")) {
+                if (ticks < 20) { return; }
+                String report = EarthOpticsGpuVerification.verify();
+                Path result = minecraft.gameDirectory.toPath().resolve("evidence/earth-air-source-results.txt");
+                Files.createDirectories(result.getParent());
+                Files.writeString(result, report + "\n");
+                finish();
+                return;
+            }
+            if (phase.equals("earth-shared-camera")) {
+                sharedCameraScenario = new SharedCameraScenario();
+                return;
+            }
+            if (phase.equals("earth-production-performance")) {
+                productionFlightPerformanceScenario = new ProductionFlightPerformanceScenario();
+                return;
+            }
             if (phase.equals("earth-inspection-ascent")) {
                 if (inspectionAscentScenario == null) { inspectionAscentScenario = new InspectionAscentScenario(); }
                 if (inspectionAscentScenario.tick()) { finish(); }
@@ -335,18 +446,74 @@ public final class ClientScenario {
                 if (orbitalSupernovaScenario.tick()) { finish(); }
                 return;
             }
-            if (phase.equals("earth-cloud-ground")) {
-                if (earthCloudGroundScenario == null) { earthCloudGroundScenario = new EarthCloudGroundScenario(); }
+            if ((phase.equals("earth-cloud-ground") || phase.equals("earth-native-material") || phase.equals("earth-cloud-handoff") || phase.equals("earth-upper-air-landscape"))) {
+                if (earthCloudGroundScenario == null) { earthCloudGroundScenario = new EarthCloudGroundScenario(phase.equals("earth-cloud-handoff"), phase.equals("earth-upper-air-landscape"), phase.equals("earth-native-material")); }
                 if (earthCloudGroundScenario.tick()) { finish(); }
                 return;
             }
-            if (phase.equals("earth-core-occlusion")) {
-                if (earthCoreScenario == null) { earthCoreScenario = new EarthCoreScenario(); }
+            if ((phase.equals("earth-surface-core") || phase.equals("earth-surface-core-foreground"))) {
+                if (earthSurfaceCoreScenario == null) { earthSurfaceCoreScenario = new EarthSurfaceCoreScenario(phase.equals("earth-surface-core-foreground") ? 4 : 0); }
+                if (earthSurfaceCoreScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("earth-core-occlusion") || phase.equals("earth-core-near") || phase.equals("earth-core-south")) {
+                if (earthCoreScenario == null) { earthCoreScenario = new EarthCoreScenario(!phase.equals("earth-core-occlusion"), phase.equals("earth-core-south") ? 8 : -1); }
                 if (earthCoreScenario.tick()) { finish(); }
                 return;
             }
-            if (phase.equals("earth-relief-cost")) {
-                if (earthReliefCostScenario == null) { earthReliefCostScenario = new EarthReliefCostScenario(); }
+            if ((phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"))))) {
+                if (earthEndpointScenario == null) {
+                    boolean intervalReuse = (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"));
+                    boolean remainingIntervalPoses = phase.equals("earth-cloud-interval-reuse-remaining");
+                    int startPose = remainingIntervalPoses ? 0
+                            : intervalReuse || phase.equals("earth-cloud-endpoint-convective") ? 1 : 0;
+                    earthEndpointScenario = new EarthEndpointScenario(startPose,
+                            intervalReuse || phase.equals("earth-cloud-endpoint-full"), intervalReuse, remainingIntervalPoses);
+                }
+                if (earthEndpointScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("earth-weather-cache-transport")) {
+                if (weatherCacheScenario == null) { weatherCacheScenario = new EarthWeatherCacheScenario(); }
+                if (weatherCacheScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.startsWith("earth-material-calibration")) {
+                if (materialCalibrationScenario == null) {
+                    materialCalibrationScenario = new MaterialCalibrationScenario(
+                            phase.equals("earth-material-calibration-source"), phase.equals("earth-material-calibration-camera"));
+                }
+                if (materialCalibrationScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("earth-relief-adaptive")) {
+                if (adaptiveReliefScenario == null) { adaptiveReliefScenario = new AdaptiveReliefScenario(); }
+                if (adaptiveReliefScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("earth-cloud-cost-attribution")) {
+                if (cloudCostAttributionScenario == null) { cloudCostAttributionScenario = new CloudCostAttributionScenario(); }
+                if (cloudCostAttributionScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("sol-bodies-cost")) {
+                if (solBodiesScenario == null) { solBodiesScenario = new SolBodiesScenario(); }
+                if (solBodiesScenario.tick()) { finish(); }
+                return;
+            }
+            if ((phase.equals("earth-cloud-sampling") || phase.equals("earth-cloud-sampling-convective"))) {
+                if (earthCloudSamplingScenario == null) { earthCloudSamplingScenario = new EarthCloudSamplingScenario(phase.equals("earth-cloud-sampling-convective") ? 3 : 0); }
+                if (earthCloudSamplingScenario.tick()) { finish(); }
+                return;
+            }
+            if (phase.equals("earth-cloud-half-resolution")) {
+                if (earthOrbitalCloudScenario == null) { earthOrbitalCloudScenario = new EarthOrbitalCloudScenario(); }
+                if (earthOrbitalCloudScenario.tick()) { finish(); }
+                return;
+            }
+            if ((phase.equals("earth-relief-cost") || phase.equals("earth-relief-bounds") || (phase.equals("earth-surface-lighting") || (phase.equals("earth-air-cost") || (phase.equals("healthy-solar-cost") || (phase.equals("sol-bodies-cost") || (phase.equals("earth-cloud-cost-attribution") || (phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"))))))))))) {
+                if (earthReliefCostScenario == null) { earthReliefCostScenario = (phase.equals("healthy-solar-cost") || (phase.equals("sol-bodies-cost") || (phase.equals("earth-cloud-cost-attribution") || (phase.equals("earth-cloud-endpoint") || phase.equals("earth-cloud-endpoint-convective") || (phase.equals("earth-cloud-endpoint-full") || (phase.equals("earth-cloud-interval-reuse") || phase.equals("earth-cloud-interval-reuse-remaining"))))))) ? EarthReliefCostScenario.healthySolar()
+                        : new EarthReliefCostScenario(phase.equals("earth-relief-bounds"), phase.equals("earth-surface-lighting"), phase.equals("earth-air-cost")); }
                 if (earthReliefCostScenario.tick()) { finish(); }
                 return;
             }

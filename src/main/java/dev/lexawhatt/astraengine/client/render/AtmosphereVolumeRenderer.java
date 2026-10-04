@@ -20,7 +20,9 @@ import org.lwjgl.opengl.GL30;
 
 /** Render-thread cloud/air transport. Owns attachments; registered programs remain Minecraft-owned. */
 final class AtmosphereVolumeRenderer implements AutoCloseable {
+    private final CelestialExposure exposure;
     private final CloudNoiseAtlas noise = new CloudNoiseAtlas();
+    private CosmosRenderer weatherOwner;
     private final EarthAtmosphereCache earthOptics = new EarthAtmosphereCache();
     private ShaderInstance transport;
     private ShaderInstance compose;
@@ -29,6 +31,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
     private RenderTarget scene;
     private boolean failed;
     private boolean terrainDepthCaptured;
+    private boolean landscapeComposed;
     private Frame frame;
 
     /** One sky extraction shared by the later geometry pass; no simulation is advanced here. */
@@ -40,6 +43,8 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
                  FlightOrientation localToBody, SpaceVector bodySun) {
         Frame { inverseViewProjection = new Matrix4f(inverseViewProjection); }
     }
+
+    AtmosphereVolumeRenderer(CelestialExposure exposure) { this.exposure = exposure; }
 
     void registerShaders(RegisterShadersEvent event) {
         close();
@@ -54,12 +59,33 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         }
     }
 
+    /** Ground sky and its clouds consume the same radius-only optics, including clear/clouds-off frames. */
+    void bindEarthSky(Frame extracted, ShaderInstance skyProgram) {
+        if (extracted.earthClouds == null) {
+            skyProgram.safeGetUniform("CloudPlanet").set(0.0f, 0.0f, 0.0f, 0.0f);
+            skyProgram.safeGetUniform("EarthOpticsReady").set(0);
+            return;
+        }
+        earthOptics.update(6371.0);
+        earthOptics.bind(skyProgram);
+        EarthCloudUniforms.bind(skyProgram, extracted.earthClouds, extracted.bodyKm, 6371.0,
+                extracted.localToBody, extracted.bodySun);
+    }
+
+    /** Native Earth material borrows this existing radius-only optics owner, including clouds-off frames. */
+    void bindEarthMaterial(ShaderInstance program, double radiusKm) {
+        earthOptics.update(radiusKm);
+        earthOptics.bind(program);
+    }
+
     private static ShaderInstance load(RegisterShadersEvent event, String name) throws IOException {
         return new ShaderInstance(event.getResourceProvider(),
                 ResourceLocation.fromNamespaceAndPath(AstraEngine.MOD_ID, name), DefaultVertexFormat.POSITION);
     }
 
-    void clearFrame() { frame = null; terrainDepthCaptured = false; }
+    void clearFrame() { frame = null; terrainDepthCaptured = false; landscapeComposed = false; }
+
+    void setEarthWeatherOwner(CosmosRenderer owner) { weatherOwner = owner; }
 
     /** Preserve actual opaque depth before Fabulous resolves transparency with a fullscreen depth-writing quad. */
     void captureTerrainDepth() {
@@ -81,7 +107,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         frame = null;
         if (transport == null || compose == null || failed || extracted.coverage <= 0) { return false; }
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
-        try (var saved = new FullscreenPass(4); var masks = new CelestialBloomPipeline.ColorState()) {
+        try (var saved = new FullscreenPass(5); var masks = new CelestialBloomPipeline.ColorState()) {
             try {
                 noise.ensureUploaded();
                 ensureTargets(main, extracted.quality);
@@ -94,7 +120,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
             uniforms(extracted, main);
             sky.bind();
             transport.safeGetUniform("GeometryPass").set(0);
-            distantUniforms(transport, null);
+            distantUniforms(transport, null, false);
             transport.setSampler("SceneDepth", main.getDepthTextureId());
             FullscreenPass.draw(transport);
             skyProgram.setSampler("CloudTransport", sky.texture());
@@ -103,39 +129,72 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         }
     }
 
-    /** Clips scattering to copied world depth, leaving the already-composited sky and host depth unchanged. */
-    void world(EarthLandscapeRenderer.Depth distant) {
+    /**
+     * Applies native terrain transport before Rocket blends its already-clouded orbital image.
+     * The sky extraction stays alive for the later opaque-host pass. Missing distant data is a no-op.
+     */
+    void landscape(EarthLandscapeRenderer.Depth distant) {
         Frame current = frame;
-        frame = null;
         Minecraft game = Minecraft.getInstance();
-        if (current == null || current.level != game.level || failed || scene == null || !terrainDepthCaptured) { return; }
-        terrainDepthCaptured = false;
+        if (current == null || current.level != game.level || failed || scene == null
+                || distant == null || landscapeComposed) { return; }
         RenderTarget main = game.getMainRenderTarget();
         if (scene.width != main.width || scene.height != main.height) { return; }
-        try (var saved = new FullscreenPass(4); var masks = new CelestialBloomPipeline.ColorState()) {
+        geometry(current, main, distant, true);
+        landscapeComposed = true;
+    }
+
+    /**
+     * Applies transport only to this frame's captured opaque host geometry. Native terrain and
+     * the orbital background already contain clouds; pixels without host depth remain identical.
+     */
+    void world() {
+        Frame current = frame;
+        boolean captured = terrainDepthCaptured;
+        frame = null;
+        terrainDepthCaptured = false;
+        Minecraft game = Minecraft.getInstance();
+        if (current == null || current.level != game.level || failed || scene == null || !captured) { return; }
+        RenderTarget main = game.getMainRenderTarget();
+        if (scene.width != main.width || scene.height != main.height) { return; }
+        geometry(current, main, null, false);
+    }
+
+    private void geometry(Frame current, RenderTarget main, EarthLandscapeRenderer.Depth distant,
+                          boolean nativeDepthOnly) {
+        try (var saved = new FullscreenPass(5); var masks = new CelestialBloomPipeline.ColorState()) {
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scene.frameBufferId);
+            // AFTER_SKY copies fresh main depth as well as color; never borrow last frame's scene
+            // depth. The native-only selector ignores host depth here. AFTER_LEVEL retains the
+            // actual opaque depth copied at AFTER_WEATHER, before Fabulous replaces main depth.
+            int buffers = GL11.GL_COLOR_BUFFER_BIT | (nativeDepthOnly ? GL11.GL_DEPTH_BUFFER_BIT : 0);
             GL30.glBlitFramebuffer(0, 0, main.width, main.height, 0, 0, scene.width, scene.height,
-                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+                    buffers, GL11.GL_NEAREST);
             uniforms(current, main);
             geometry.bind();
             transport.safeGetUniform("GeometryPass").set(1);
-            distantUniforms(transport, distant);
+            distantUniforms(transport, distant, nativeDepthOnly);
             transport.setSampler("SceneDepth", scene.getDepthTextureId());
             FullscreenPass.draw(transport);
             main.bindWrite(true);
-            distantUniforms(compose, distant);
+            distantUniforms(compose, distant, nativeDepthOnly);
             compose.setSampler("SceneColor", scene.getColorTextureId());
             compose.setSampler("SceneDepth", scene.getDepthTextureId());
             compose.setSampler("Transport", geometry.texture());
             compose.safeGetUniform("InverseViewProjection").set(current.inverseViewProjection);
             compose.safeGetUniform("TransportSize").set((float) geometry.width, (float) geometry.height);
             compose.safeGetUniform("Exposure").set(current.exposure);
+            int exposureState = exposure == null ? 0 : exposure.frameTexture();
+            compose.setSampler("ExposureState", exposureState != 0 ? exposureState : geometry.texture());
+            compose.safeGetUniform("AutoExposure").set(exposureState != 0 ? 1 : 0);
             FullscreenPass.draw(compose);
         }
     }
 
-    private static void distantUniforms(ShaderInstance shader, EarthLandscapeRenderer.Depth depth) {
+    private static void distantUniforms(ShaderInstance shader, EarthLandscapeRenderer.Depth depth,
+                                        boolean nativeDepthOnly) {
+        shader.safeGetUniform("NativeDepthOnly").set(nativeDepthOnly ? 1 : 0);
         shader.safeGetUniform("DistantReady").set(depth == null ? 0 : 1);
         shader.setSampler("DistantDepth", depth == null ? 0 : depth.texture());
         shader.safeGetUniform("DistantInverseViewProjection").set(depth == null ? new Matrix4f() : depth.inverseViewProjection());
@@ -159,9 +218,14 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         transport.safeGetUniform("SkyAccess").set(value.skyAccess);
         transport.safeGetUniform("SceneTexel").set(1.0f / main.width, 1.0f / main.height);
         transport.safeGetUniform("VolumeTexel").set(1.0f / sky.width, 1.0f / sky.height);
+        transport.safeGetUniform("EarthWeatherReady").set(0);
         if (value.earthClouds != null) {
             earthOptics.update(6371.0); earthOptics.bind(transport);
             EarthCloudUniforms.bind(transport, value.earthClouds, value.bodyKm, 6371.0, value.localToBody, value.bodySun);
+            if (weatherOwner != null) {
+                weatherOwner.prepareEarthWeather(value.earthClouds, value.bodyKm, 6371.0);
+                weatherOwner.bindEarthWeather(transport, "EarthWeatherSystems");
+            }
         } else {
             transport.safeGetUniform("CloudPlanet").set(0.0f, 0.0f, 0.0f, 0.0f);
             transport.safeGetUniform("EarthOpticsReady").set(0);
@@ -189,7 +253,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
     }
 
     private void closeTargets() {
-        frame = null; terrainDepthCaptured = false;
+        frame = null; terrainDepthCaptured = false; landscapeComposed = false;
         if (sky != null) { sky.close(); sky = null; }
         if (geometry != null) { geometry.close(); geometry = null; }
         if (scene != null) { scene.destroyBuffers(); scene = null; }

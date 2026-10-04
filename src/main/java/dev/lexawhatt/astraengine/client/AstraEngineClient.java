@@ -5,6 +5,7 @@ import dev.lexawhatt.astraengine.AstraEngine;
 import dev.lexawhatt.astraengine.client.environment.EnvironmentProfiles;
 import dev.lexawhatt.astraengine.client.flight.RocketController;
 import dev.lexawhatt.astraengine.client.render.RenderOptions;
+import dev.lexawhatt.astraengine.client.render.CelestialExposure;
 import dev.lexawhatt.astraengine.client.render.FlashlightController;
 import dev.lexawhatt.astraengine.client.render.OverworldSkyRenderer;
 import dev.lexawhatt.astraengine.client.solar.AstralOverworldEffects;
@@ -70,6 +71,14 @@ public final class AstraEngineClient {
                 ResourceLocation.parse(HorizonScene.DIMENSION_ID), new HorizonEffects(HORIZON)));
         EnvironmentProfiles profiles = new EnvironmentProfiles();
         RenderOptions options = new RenderOptions(profiles);
+        CelestialExposure exposure = new CelestialExposure(options);
+        modEventBus.addListener(exposure::registerShaders);
+        NeoForge.EVENT_BUS.addListener(exposure::beginFrame);
+        NeoForge.EVENT_BUS.addListener(exposure::endFrame);
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            if (RenderSystem.isOnRenderThread()) { exposure.close(); }
+            else { RenderSystem.recordRenderCall(exposure::close); }
+        });
         FlashlightController flashlight = new FlashlightController(options);
         modEventBus.addListener(flashlight::registerKeys);
         NeoForge.EVENT_BUS.addListener(flashlight::tick);
@@ -95,7 +104,7 @@ public final class AstraEngineClient {
         NeoForge.EVENT_BUS.addListener(seasons::receiveWeather);
         NeoForge.EVENT_BUS.addListener(seasons::tick);
         NeoForge.EVENT_BUS.addListener(seasons::logout);
-        OverworldSkyRenderer sky = new OverworldSkyRenderer(solar, options, seasons, earth);
+        OverworldSkyRenderer sky = new OverworldSkyRenderer(solar, options, seasons, earth, exposure);
         modEventBus.addListener(sky::registerShaders);
         NeoForge.EVENT_BUS.addListener(sky::renderDistant);
         NeoForge.EVENT_BUS.addListener(sky::distantFog);
@@ -115,8 +124,10 @@ public final class AstraEngineClient {
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(profiles));
         NeoForge.EVENT_BUS.addListener(options::registerCommands);
         NeoForge.EVENT_BUS.addListener(RenderCompatibility::registerCommands);
-        RocketController rocket = new RocketController(options, solar, earth);
+        RocketController rocket = new RocketController(options, solar, earth, exposure);
         rocket.setSkyState(seasons);
+        rocket.shareEarthWeatherWith(sky);
+        NeoForge.EVENT_BUS.addListener(rocket::beginRenderFrame);
         var boundaryInteraction = new dev.lexawhatt.astraengine.client.surface.BoundaryInteractionClient(earth, boundaries, rocket::active);
         NeoForge.EVENT_BUS.addListener(boundaryInteraction::interaction);
         NeoForge.EVENT_BUS.addListener(boundaryInteraction::tick);
@@ -127,6 +138,7 @@ public final class AstraEngineClient {
         NeoForge.EVENT_BUS.addListener(orbitalSummaries::receive);
         NeoForge.EVENT_BUS.addListener(orbitalSummaries::logout);
         rocket.setOrbitalSummaries(orbitalSummaries);
+        sky.setOpaqueEarthSurface(rocket::opaqueEarthSurfaceReady);
         var planetSky = new dev.lexawhatt.astraengine.client.surface.PlanetSkyState(
                 earth.planets(), rocket.surfaceState(), solar, rocket::system);
         var planetEffects = new dev.lexawhatt.astraengine.client.surface.PlanetEffects(planetSky);

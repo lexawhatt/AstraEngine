@@ -15,8 +15,10 @@ The physical Sun has an angular diameter of approximately **0.533 degrees** at
 request, the default Overworld display scale is **3**, about **1.6 degrees**,
 with a soft atmospheric aureole. `/astra season sun-size 1` restores physical
 apparent size. This explicit presentation setting leaves the Sol catalog and
-Rocket Mode unchanged. The Moon retains host phases and approximate opposite-Sun
-motion without a separate lunar orbit.
+Rocket Mode unchanged. The enlarged disc and diagnostic envelope redistribute the
+same stellar source budget over their displayed area; the size setting does not
+multiply the emitted solar flux seen by the shared camera. The Moon retains host
+phases and approximate opposite-Sun motion without a separate lunar orbit.
 
 Its airless material is shared with the Sol Moon in space: dark maria, filtered
 impact markings and grazing-angle relief lighting. Large impact rings and maria
@@ -122,7 +124,7 @@ cameras.
 
 The Overworld atmosphere scales clouds and reflected moonlight by the same
 linear stellar luminosity used for world skylight. After the initial flash,
-the Overworld's solar-disc brightness boost fades for the ejecta, avoiding an
+the Overworld's existing atmospheric remnant gain fades for the ejecta, avoiding an
 overexposed remnant above an otherwise dark world. The shared server phase and
 the space-view material are unchanged.
 

@@ -6,6 +6,7 @@ uniform float Exposure;
 uniform vec2 ScreenSize;
 uniform vec3 SunDirection;
 uniform float SunRadius;
+uniform float SunPhysicalRadius;
 uniform float Time;
 uniform int MoonPhase;
 uniform vec2 Weather;
@@ -24,6 +25,9 @@ uniform vec4 Evolution;
 uniform vec4 SolarLight;
 uniform sampler2D CloudTransport;
 uniform int VolumeEnabled;
+uniform vec4 CloudPlanet;
+uniform mat3 CloudLocalToBody;
+uniform vec3 EarthCloudSun;
 
 in vec2 clipPosition;
 out vec4 fragColor;
@@ -61,6 +65,7 @@ float fbm(vec3 p) {
 #moj_import <astraengine:solar.glsl>
 #moj_import <astraengine:celestial_display.glsl>
 #moj_import <astraengine:atmosphere.glsl>
+#moj_import <astraengine:earth_optics.glsl>
 #moj_import <astraengine:surface_geography.glsl>
 #moj_import <astraengine:lunar.glsl>
 
@@ -116,7 +121,8 @@ vec3 nightSky(vec3 ray, float pollution) {
     return color;
 }
 
-vec3 moon(vec3 background, vec3 ray, float pixelAngle, float visibility, float incidentRadiance) {
+vec3 moon(vec3 background, vec3 ray, float pixelAngle, float visibility, float incidentRadiance,
+          vec3 viewTransmission) {
     vec3 center = -SunDirection;
     float along = dot(ray, center);
     if (along <= 0.0) { return background; }
@@ -139,7 +145,7 @@ vec3 moon(vec3 background, vec3 ray, float pixelAngle, float visibility, float i
     vec3 reflected = lunarRadiance(p, localLight, localView, 18.0, 0x4D4F4F4Eu,
                                   footprint, 1737400.0, false);
     float edge = 1.0 - smoothstep(radius - pixelAngle, radius + pixelAngle, length(perpendicular));
-    return mix(background, reflected * incidentRadiance, edge * visibility);
+    return mix(background, reflected * incidentRadiance * viewTransmission, edge * visibility);
 }
 
 void main() {
@@ -158,44 +164,80 @@ void main() {
     float coverage = AtmosphereParams.y <= 0.001 ? 0.0
                    : clamp(AtmosphereParams.y, 0.0, 1.0);
     float airDensity = exp(-max(0.0, ObserverAltitudeKm) / 8.0);
-    vec3 color = atmosphericSky(ray, SunDirection, aerosol, ObserverAltitudeKm) * incidentRadiance;
-    // A very small host contribution keeps biome sky tint while scattering owns
-    // the day/night gradient. Night has no unconditional blue daytime sky floor.
-    color += pow(clamp(SkyColor, vec3(0.0), vec3(1.0)), vec3(2.2)) * 0.008 * day * incidentRadiance * airDensity;
-    float night = 1.0 - smoothstep(-0.19, -0.055, SunDirection.y) * min(incidentRadiance, 1.0) * airDensity;
-    float upperSky = smoothstep(-0.025, 0.12, ray.y);
-    vec3 inertial = normalize(vec3(dot(ray, SkyEast), dot(ray, SkyPole), dot(ray, SkyNorth)));
-    color += vec3(0.00024, 0.00045, 0.0010) * night;
-    if (night > 0.001) {
-        color += nightSky(inertial, pollution) * night * clear * upperSky;
-        color += vec3(0.024, 0.012, 0.0045) * pollution * night * airDensity
-               * exp(-max(ray.y, 0.0) * 3.0) * (1.0 + coverage * 0.65);
+    vec3 earthObserver = CloudPlanet.xyz;
+    bool canonicalEarth = CloudPlanet.w > 0.0 && dot(earthObserver, earthObserver) > 1.0;
+    vec3 bodyRay = ray;
+    vec3 viewTransmission = vec3(1.0);
+    vec3 color;
+    if (canonicalEarth) {
+        bodyRay = normalize(CloudLocalToBody * ray);
+        // The optical integrator's minimum observer height also owns horizon and
+        // direct-beam transmission. Unbound worlds never normalize the zero sentinel.
+        earthObserver = normalize(earthObserver) * max(length(earthObserver), CloudPlanet.w + 0.002);
+        // The same planet-centered optical model and incident source shade the
+        // orbital limb and geographic clouds. No separate twilight tint or gain.
+        color = earthAirScattering(earthObserver, bodyRay, CloudPlanet.w, EarthCloudSun,
+                incidentRadiance, 0.00465, 20000.0, 16, viewTransmission);
+    } else {
+        color = atmosphericSky(ray, SunDirection, aerosol, ObserverAltitudeKm) * incidentRadiance;
+        // Ordinary unbound worlds retain their host biome atmosphere presentation.
+        color += pow(clamp(SkyColor, vec3(0.0), vec3(1.0)), vec3(2.2))
+               * 0.008 * day * incidentRadiance * airDensity;
     }
-    color = moon(color, ray, pixelAngle, clear * upperSky * (0.05 + night * 0.95), incidentRadiance);
+    float night = 1.0 - smoothstep(-0.19, -0.055, SunDirection.y) * min(incidentRadiance, 1.0);
+    float horizonCosine = 0.0;
+    float radialCosine = ray.y;
+    if (canonicalEarth) {
+        horizonCosine = -sqrt(max(0.0, 1.0 - CloudPlanet.w * CloudPlanet.w / dot(earthObserver, earthObserver)));
+        radialCosine = dot(normalize(earthObserver), bodyRay);
+    }
+    float upperSky = canonicalEarth ? smoothstep(horizonCosine - pixelAngle, horizonCosine + pixelAngle, radialCosine)
+            : smoothstep(-0.025, 0.12, ray.y);
+    vec3 inertial = normalize(vec3(dot(ray, SkyEast), dot(ray, SkyPole), dot(ray, SkyNorth)));
+    // Stellar emission is independent of the local Sun and air density. Only
+    // the actual view column attenuates it; scattering and the shared exposure
+    // determine its contrast. Altitude must not turn a bright daytime sky into
+    // the old uncalibrated night sky. The population is still authored scenery.
+    vec3 backgroundTransmission = canonicalEarth ? viewTransmission
+            : atmosphereTransmission(ray.y, max(0.002, ObserverAltitudeKm), aerosol);
+    color += nightSky(inertial, pollution) * STELLAR_BACKGROUND_SCALE
+           * backgroundTransmission * clear * upperSky;
+    color += vec3(0.024, 0.012, 0.0045) * pollution * night * airDensity
+           * exp(-max(ray.y, 0.0) * 3.0) * (1.0 + coverage * 0.65);
+    color = moon(color, ray, pixelAngle, clear * upperSky * (canonicalEarth ? 1.0 : (0.05 + night * 0.95)), incidentRadiance,
+            canonicalEarth ? viewTransmission : vec3(1.0));
     // Extinction affects the solar spectrum before HDR bloom; the displayed disc
     // scale is explicit presentation input and never changes the Sol descriptor.
-    vec3 transmission = atmosphereTransmission(max(SunDirection.y, 0.0), max(0.002, ObserverAltitudeKm), aerosol);
-    float discHorizon = smoothstep(-SunRadius, SunRadius, ray.y + 0.004);
+    vec3 transmission = canonicalEarth
+            ? earthSunTransmission(earthObserver, CloudPlanet.w, EarthCloudSun, 0.00465)
+            : atmosphereTransmission(max(SunDirection.y, 0.0), max(0.002, ObserverAltitudeKm), aerosol);
+    float discHorizon = canonicalEarth ? upperSky : smoothstep(-SunRadius, SunRadius, ray.y + 0.004);
     vec3 solar = evolvingSolarRadiance(vec3(0.0), ray, SunDirection, SunRadius,
                                       vec3(1.0, 0.96, 0.90), 588.0, pixelAngle);
-    // The Sun has much greater surface radiance than the scattered sky. Keep
-    // sufficient headroom for its halo/bloom instead of a dim colored pinprick.
-    // Preserve the healthy disc and initial flash calibration. Once the flash
-    // passes, the same server-authored eruption age removes its presentation
-    // gain so remnant ejecta cannot remain a daylight-bright sky behind dark land.
+    // The larger Overworld disc and diagnostic envelope are presentation geometry.
+    // Every shared emitted branch budgets flux from its input radius squared;
+    // restore the physical source budget before atmospheric/cloud transport and metering.
+    solar *= pow(SunPhysicalRadius / max(SunRadius, 1e-12), 2.0);
+    // Shared stellar radiance already contains the solar-to-reflected-light ratio.
+    // Keep the existing age-controlled atmospheric remnant fade without another
+    // arbitrary disc boost. The explicit sky display size remains a presentation choice.
     float postFlash = smoothstep(0.6, 4.0, max(Evolution.z, 0.0));
-    float solarGain = 18.0 * mix(1.0, min(incidentRadiance, 1.0), postFlash);
+    float solarGain = mix(1.0, min(incidentRadiance, 1.0), postFlash);
     color += solar * transmission * clear * discHorizon * solarGain;
     float sunAlong = dot(ray, SunDirection);
     float sunAngle = atan(length(SunDirection - ray * sunAlong), sunAlong);
-    color += transmission * exp(-max(0.0, sunAngle - SunRadius) * 23.0)
-           * 0.70 * day * clear * incidentRadiance * discHorizon;
+    if (!canonicalEarth) {
+        color += transmission * exp(-max(0.0, sunAngle - SunRadius) * 23.0)
+               * 0.70 * day * clear * incidentRadiance * discHorizon;
+    }
     float moonAboveHorizon = smoothstep(-0.01, 0.10, -SunDirection.y);
     float moonlight = max(0.0, cos(float(MoonPhase) * PI / 4.0))
                     * night * incidentRadiance * moonAboveHorizon;
     // This is the distant background, not a foreground fog sheet. Apply it
     // before volume transport so clouds remain visible from above the layer.
-    float belowHorizon = 1.0 - smoothstep(-0.30, -0.015, ray.y);
+    float belowHorizon = canonicalEarth
+            ? 1.0 - smoothstep(horizonCosine - 0.30, horizonCosine - 0.015, radialCosine)
+            : 1.0 - smoothstep(-0.30, -0.015, ray.y);
     if (VolumeEnabled == 1) {
         color = mix(color, celestialRadiance(AtmosphereFog), belowHorizon);
     }

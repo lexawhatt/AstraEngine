@@ -7,10 +7,20 @@
   "samplers": [
     {
       "name": "CloudTransport"
+    },
+    {
+      "name": "EarthOpticalColumns"
     }
   ],
   "uniforms": [
-    { "name": "ObserverAltitudeKm", "type": "float", "count": 1, "values": [ 0.05 ] },
+    {
+      "name": "ObserverAltitudeKm",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.05
+      ]
+    },
     {
       "name": "InverseViewProjection",
       "type": "matrix4x4",
@@ -55,6 +65,14 @@
     },
     {
       "name": "SunRadius",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.00465046
+      ]
+    },
+    {
+      "name": "SunPhysicalRadius",
       "type": "float",
       "count": 1,
       "values": [
@@ -217,6 +235,59 @@
       "count": 1,
       "values": [
         0
+      ]
+    },
+    {
+      "name": "CloudPlanet",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "CloudLocalToBody",
+      "type": "matrix3x3",
+      "count": 9,
+      "values": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "EarthCloudSun",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "EarthOpticsReady",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "EarthOpticsRadius",
+      "type": "float",
+      "count": 1,
+      "values": [
+        6371
       ]
     }
   ]

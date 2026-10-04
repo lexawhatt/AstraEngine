@@ -13,6 +13,7 @@ import java.util.List;
 /** Connection-owned neighborhood cache; extraction is presentation-only and grants no discoveries. */
 final class CatalogStarField {
     static final int LIMIT = 24;
+    // Intensity is integrated irradiance; the shader supplies a normalized angular PSF.
     record Star(String systemId, SpaceVector direction, SpaceVector color, float intensity) {
     }
 
@@ -53,8 +54,8 @@ final class CatalogStarField {
             if (primary == null) { continue; }
             double fade = Math.clamp((4 - distance) / 1.5, 0, 1);
             fade = fade * fade * (3 - 2 * fade);
-            double brightness = Math.clamp(primary.radiusMeters() / 696_340_000, 0.15, 5);
-            float intensity = (float) Math.min(20, catalogGain * fade * brightness * 5 / Math.max(0.2, distance * distance));
+            float intensity = (float) (catalogGain * fade * StellarRadiometry.irradiance(
+                    primary.radiusMeters(), Math.max(primary.radiusMeters(), distance * CosmosGenerator.LIGHT_YEAR)));
             result.add(new Star(system.id(), relative.multiply(1 / distance), primary.color(), intensity));
         }
         result.sort(Comparator.comparingDouble(Star::intensity).reversed().thenComparing(Star::systemId));

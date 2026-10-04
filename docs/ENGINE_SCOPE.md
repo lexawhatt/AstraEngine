@@ -3,6 +3,12 @@
 AstraEngine provides the cosmos, its rendering, and the server foundation that
 makes it persistent and interactive. Rendering presents synchronized state;
 the server owns the player's virtual position, discoveries, and stellar evolution.
+Its domain includes celestial and planetary space. Minecraft provides the game
+loop, registries, block/entity lifecycle and saved block storage; Astra maps
+planetary addresses onto that persistent storage. Client render resources are
+derived from server snapshots and geography, never the owner of saved world state.
+These responsibilities ship as one NeoForge mod. They do not require another
+application framework or a generic replacement for Minecraft's world lifecycle.
 
 | Responsibility | AstraEngine | Consumer mod, such as SolarTech |
 | --- | --- | --- |
@@ -11,6 +17,7 @@ the server owns the player's virtual position, discoveries, and stellar evolutio
 | Visual scene | Celestial bodies, lighting, shaders, lensing, effects, and sound | Custom visual objects and scene content |
 | Planetary sky | Orbital/rotation geometry, seasons, atmosphere and visual sky lighting | Biome/crop/snow rules and gameplay responses to seasons |
 | Navigation | Virtual position, aiming, routes, safe stopping, and transitions | Travel availability and cost; possible ship and fuel rules |
+| Planetary space | Geographic coordinates, versioned terrain, canonical block ownership, storage charts and surface/space transitions | Resource distribution extensions and gameplay responses to terrain or atmosphere |
 | Worlds and persistence | Permanent identity, world bindings, and recovery after leaving | Station content, machines, inventories, and structures |
 | Ship presentation | Render consumer-supplied visual geometry, transforms and motion through an engine API | Part catalog, assembly/editor UI, engineering statistics, resources, crafting and progression |
 | Tools | Free camera, exploration map, scene editor, and GLSL editor | Gameplay UI and progression for the consumer mod |
@@ -25,6 +32,10 @@ Chart visibility and a recorded visit are separate engine states. Under the defa
 arrival unlocks fast travel and reveals neighboring systems; consumers can reveal
 custom content through the API but cannot use discovery to grant a visit. Manual
 flight crosses system boundaries while the real player stays in the void.
+A recorded visit is an authoritative exploration fact. The rule that a visit
+permits fast travel is the built-in navigation policy, not a definition of fuel,
+research or progression. The current API exposes operator overrides and client
+map replacement; it does not yet provide an arbitrary consumer server-policy hook.
 
 Operator [navigation rules](NAVIGATION_API.md) may explicitly permit a first jump
 without prior discovery/visits and set its duration. Consumer maps use a client
@@ -40,17 +51,25 @@ changes virtual coordinates and the celestial view. Landing, walking on a surfac
 and building require a real block world and a dedicated arrival process. Smooth
 approach alone does not create a planet surface.
 
-Persistent building worlds include `alpha`, `beta`, and the first bounded
-[Moon/Earth surface patches](SURFACE_TRAVEL.md). Arbitrary procedural systems
-do not yet receive their own block worlds. The evolution model
-and controlled solar cycle exist, but production energy economics, Hawking losses,
-and the white-hole finale are unfinished. These are intended responsibilities,
-not claims that every subsystem is complete.
+Persistent building worlds include `alpha`, `beta`, and the earlier bounded
+[Moon/Earth surface patches](SURFACE_TRAVEL.md). The canonical
+[Astra Earth](EARTH_WORLD.md) and supported [solid planets and moons](PLANET_SURFACES.md)
+use versioned geographic profiles and persistent face/band storage. The server
+allocates required charts on demand within the documented per-save bound; it does
+not preallocate complete planets or give gas giants an invented solid surface.
+The legacy patches remain separate compatibility paths.
+
+The evolution model and controlled solar cycle exist. Production consumer energy
+economics remain outside this engine; extended celestial evolution such as Hawking
+losses and the proposed white-hole finale is unfinished. These are intended
+responsibilities, not claims that every subsystem is complete.
 
 The public celestial API creates saved planets, stars, black holes, and systems,
 and grants private discovery. They use the existing map, navigation, and rendering.
-See the [creation guide](CELESTIAL_API.md) for examples and limits. It creates no
-new block worlds and does not bind custom bodies to extraction or stellar evolution.
+See the [creation guide](CELESTIAL_API.md) for examples and limits. Creating a
+descriptor does not itself allocate a block world; supported solid
+surface storage is prepared on demand through the separate planetary transition
+path. Creation does not bind custom bodies to extraction or stellar evolution.
 
 The responsibility boundary is broader than the available public API. Supported
 calls for the current slice are documented in [API.md](API.md); internal navigation

@@ -2,6 +2,7 @@ package dev.lexawhatt.astraengine.surface;
 
 import dev.lexawhatt.astraengine.cosmos.SpaceVector;
 import java.nio.FloatBuffer;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -16,11 +17,15 @@ public final class ContinentalMap {
     private final int width;
     private final int height;
     private final float[] values;
+    private final ContinentalHeightBounds bounds;
 
-    private ContinentalMap(int width, int height, float[] values) {
+    private ContinentalMap(int width, int height, float[] values, BooleanSupplier cancelled) {
         this.width = width;
         this.height = height;
         this.values = values;
+        this.bounds = Integer.bitCount(width - 1) == 1 && Integer.bitCount(height - 1) == 1
+                && width <= 2049 && height <= 1025
+                ? ContinentalHeightBounds.fromRgba(width, height, values, cancelled) : null;
     }
 
     /**
@@ -52,7 +57,7 @@ public final class ContinentalMap {
             }
             System.arraycopy(values, row * width * 4, values, (row * width + width - 1) * 4, 4);
         }
-        return new ContinentalMap(width, height, values);
+        return new ContinentalMap(width, height, values, cancelled);
     }
 
     /**
@@ -61,22 +66,37 @@ public final class ContinentalMap {
      */
     public static ContinentalMap tile(ContinentalTerrain terrain, SurfaceHeightTile.Grid grid,
             BooleanSupplier cancelled) {
+        return tile(terrain, grid, 1, cancelled);
+    }
+
+    /**
+     * Continental-only orbital coverage extension over the immutable grid basis. The scale must be a
+     * power of two in 1..16; all texels still sample canonical terrain at their exact scaled planar positions.
+     * The shared legacy height-grid span bound is unchanged. The caller owns matching spacing metadata and
+     * must install it with this map. Cancellation has the same before-allocation/per-row contract as tile().
+     */
+    public static ContinentalMap tile(ContinentalTerrain terrain, SurfaceHeightTile.Grid grid, int sampleScale,
+            BooleanSupplier cancelled) {
         require(terrain, cancelled);
+        if (sampleScale < 1 || sampleScale > 16 || Integer.bitCount(sampleScale) != 1) {
+            throw new IllegalArgumentException("Continental sample scale must be a power of two in 1..16");
+        }
         if (grid == null || grid.radiusMeters() != ContinentalTerrain.RADIUS_METERS) {
             throw new IllegalArgumentException("Continental tile requires the canonical Earth radius");
         }
         checkCancelled(cancelled);
         int size = grid.resolution();
         float[] values = new float[size * size * 4];
-        double half = grid.halfWidthMeters();
+        double spacing = grid.spacingMeters() * sampleScale;
+        double half = spacing * (size - 1) * .5;
         for (int row = 0; row < size; row++) {
             checkCancelled(cancelled);
             for (int column = 0; column < size; column++) {
                 put(values, (row * size + column) * 4, terrain.sample(grid.direction(
-                        column * grid.spacingMeters() - half, row * grid.spacingMeters() - half)));
+                        column * spacing - half, row * spacing - half)));
             }
         }
-        return new ContinentalMap(size, size, values);
+        return new ContinentalMap(size, size, values, cancelled);
     }
 
     /** Number of texels in a row. */
@@ -84,6 +104,9 @@ public final class ContinentalMap {
 
     /** Number of texel rows. */
     public int height() { return height; }
+
+    /** Derived immutable bounds for supported grids; absent bounds preserve the original sampling path. */
+    public Optional<ContinentalHeightBounds> bounds() { return Optional.ofNullable(bounds); }
 
     /** Copies RGBA texels into caller-owned storage; never exposes the backing array. */
     public void writeTo(FloatBuffer destination) {

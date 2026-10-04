@@ -8,7 +8,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 
-/** Owned linear RGBA16F color attachment, without depth; used only on the render thread. */
+/** Owned linear floating-point color attachment, without depth; used only on the render thread. */
 final class HdrColorTarget implements AutoCloseable {
     final int width;
     final int height;
@@ -17,7 +17,15 @@ final class HdrColorTarget implements AutoCloseable {
 
     /** Allocation changes framebuffer/texture state and must be enclosed by FullscreenPass. */
     HdrColorTarget(int width, int height) {
+        this(width, height, GL30.GL_RGBA16F);
+    }
+
+    /** Radiance owners select 32F explicitly; opacity/transmission owners retain the 16F default. */
+    HdrColorTarget(int width, int height, int format) {
         RenderSystem.assertOnRenderThread();
+        if (width <= 0 || height <= 0 || (format != GL30.GL_RGBA16F && format != GL30.GL_RGBA32F)) {
+            throw new IllegalArgumentException("HDR target requires positive dimensions and RGBA16F or RGBA32F");
+        }
         this.width = width;
         this.height = height;
         int unpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
@@ -30,7 +38,7 @@ final class HdrColorTarget implements AutoCloseable {
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, width, height, 0,
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, format, width, height, 0,
                     GL11.GL_RGBA, GL11.GL_FLOAT, 0L);
             framebuffer = GL30.glGenFramebuffers();
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);

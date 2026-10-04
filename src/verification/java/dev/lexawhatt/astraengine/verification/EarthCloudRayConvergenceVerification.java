@@ -54,6 +54,7 @@ final class EarthCloudRayConvergenceVerification {
         int packBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
         int unpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
         int texture = 0, framebuffer = 0;
+        double[][][] radiance = new double[3][CLIPS.length][4];
         var report = new StringBuilder("Cloud view convergence: original eight camera rays plus six seam-pair rays; fixed full-resolution pixel footprint.\n")
                 .append("12 stratified vs128/256 uniform view cells; identical shared source, field, self-shadow budget and extinction.\n")
                 .append("Only view-loop caps/bounds/allocation substituted in a verification ResourceProvider; no production mutation.\n")
@@ -93,6 +94,7 @@ final class EarthCloudRayConvergenceVerification {
                             pixel.clear(); GL11.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_FLOAT, pixel);
                             for (int channel = 0; channel < 4; channel++) {
                                 require(Float.isFinite(pixel.get(channel)), "Cloud ray diagnostic produced a non-finite value");
+                                if (mode == 0) { radiance[steps == 12 ? 0 : steps == 128 ? 1 : 2][ray][channel] = pixel.get(channel); }
                                 report.append(String.format(Locale.ROOT, ",%.8g", pixel.get(channel)));
                             }
                         }
@@ -109,7 +111,39 @@ final class EarthCloudRayConvergenceVerification {
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
         }
         Files.writeString(directory.resolve("cloud-ray-convergence.csv"), report);
-        return "Fourteen-ray shared-source convergence saved at12 stratified/128 uniform/256 uniform cells; no dense-image render.\n";
+        return requireConvergence(radiance, directory);
+    }
+
+    private static String requireConvergence(double[][][] samples, Path directory) throws java.io.IOException {
+        var report = new StringBuilder("Strict cloud-ray acceptance: per-channel RGB<=3%, |T12-T256|<=.005; ")
+                .append("reference128/256 RGB<=1%, |T128-T256|<=.005. Clear RGB norm<1e-5 uses absolute1e-5.\n")
+                .append("ray,maximumRelativeRGB12,absoluteT12,maximumRelativeRGB128,absoluteT128,accepted\n");
+        int failed = 0;
+        for (int ray = 0; ray < CLIPS.length; ray++) {
+            double[] coarse = samples[0][ray], middle = samples[1][ray], dense = samples[2][ray];
+            double norm = Math.sqrt(dense[0] * dense[0] + dense[1] * dense[1] + dense[2] * dense[2]);
+            double relative = 0, referenceRelative = 0, absolute = 0, referenceAbsolute = 0;
+            for (int channel = 0; channel < 3; channel++) {
+                double error = Math.abs(coarse[channel] - dense[channel]);
+                double referenceError = Math.abs(middle[channel] - dense[channel]);
+                absolute = Math.max(absolute, error); referenceAbsolute = Math.max(referenceAbsolute, referenceError);
+                relative = Math.max(relative, error / Math.max(Math.abs(dense[channel]), 1e-5));
+                referenceRelative = Math.max(referenceRelative, referenceError / Math.max(Math.abs(dense[channel]), 1e-5));
+            }
+            double opacity = Math.abs(coarse[3] - dense[3]), referenceOpacity = Math.abs(middle[3] - dense[3]);
+            boolean accepted = (norm >= 1e-5 ? relative <= .03 && referenceRelative <= .01
+                    : absolute <= 1e-5 && referenceAbsolute <= 1e-5) && opacity <= .005 && referenceOpacity <= .005;
+            if (!accepted) { failed++; }
+            report.append(String.format(Locale.ROOT, "%d,%.9g,%.9g,%.9g,%.9g,%s%n",
+                    ray, relative, opacity, referenceRelative, referenceOpacity, accepted));
+        }
+        report.append("accepted=").append(CLIPS.length - failed).append('/').append(CLIPS.length).append('\n');
+        // Retain every original ray and explicit verdict before failing the phase. A capture marker is not acceptance.
+        Files.writeString(directory.resolve("cloud-ray-acceptance.txt"), report);
+        require(failed == 0, "Cloud view convergence rejected " + failed + "/" + CLIPS.length
+                + " rays; raw CSV and strict acceptance report retained");
+        return "Fourteen-ray shared-source convergence PASS:12 stratified/128 uniform/256 uniform; strict3% RGB/.005T "
+                + "and1% dense-reference gate; no dense-image render.\n";
     }
 
     private static ResourceProvider provider(int steps) throws Exception {

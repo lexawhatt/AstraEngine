@@ -56,6 +56,31 @@ vec4 continentalGlobeSample(vec3 p, bool material) {
     return continentalField(ContinentalGlobe, (angular * (globeSize - 1.0) + 0.5) / globeSize, material);
 }
 
+// Shading footprint of the installed height field; does not alter its sampled heights.
+// Follow the same nested blends as continentalSample so cache fades do not switch
+// the normal stencil abruptly. No texel fetches are needed for this metric.
+float continentalNormalCellSpanMeters(vec3 p) {
+    if (ContinentalReady == 0) { return 0.0; }
+    vec2 intervals = max(vec2(textureSize(ContinentalGlobe, 0)) - 1.0, vec2(1.0));
+    float longitudeScale = sqrt(max(0.0, 1.0 - p.y * p.y));
+    float globeSpan = 6371000.0 * max(2.0 * PI * longitudeScale / intervals.x, PI / intervals.y);
+    float forward = dot(p, ContinentalUp);
+    if (ContinentalTilesReady == 0 || forward <= 0.0) { return globeSpan; }
+    vec2 lateral = vec2(dot(p, ContinentalEast), dot(p, ContinentalSouth));
+    vec2 meters = lateral * 6371000.0 / forward;
+    float distance = max(abs(meters.x), abs(meters.y));
+    vec4 extent = ContinentalSpacing * 256.0;
+    vec4 weight = vec4(1.0) - smoothstep(extent * 0.8, extent, vec4(distance));
+    if (weight.w <= 0.0) { return globeSpan; }
+    float spacing = mix(ContinentalSpacing.w, ContinentalSpacing.z, weight.z);
+    spacing = mix(spacing, ContinentalSpacing.y, weight.y);
+    spacing = mix(spacing, ContinentalSpacing.x, weight.x);
+    // A gnomonic texel contracts away from its chart origin. The longer of its
+    // two spherical edge lengths sets the isotropic finite-difference stencil.
+    float projection = forward * sqrt(max(0.0, 1.0 - min(lateral.x * lateral.x, lateral.y * lateral.y)));
+    return mix(globeSpan, spacing * projection, weight.w);
+}
+
 vec4 continentalSample(vec3 p, bool material) {
     if (ContinentalReady == 0) {
         vec4 fallback = vec4(0.0, 12.0, 0.5, 0.0);

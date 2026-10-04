@@ -1,0 +1,98 @@
+{
+  "vertex": "astraengine_verify:earth_surface_probe",
+  "fragment": "astraengine_verify:earth_surface_probe",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "ProbeSamples"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "ProbeNormal",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "ProbeView",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "ProbeLight",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "ProbeAlbedo",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "ProbeSunTransmission",
+      "type": "float",
+      "count": 3,
+      "values": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "ProbeSkyIrradiance",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "ProbeSource",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "ProbeWater",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "ProbeMode",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    }
+  ]
+}

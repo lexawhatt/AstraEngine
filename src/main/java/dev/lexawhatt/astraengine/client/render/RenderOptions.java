@@ -51,6 +51,8 @@ public final class RenderOptions {
     }
     public boolean lighting() { return lighting; }
     public boolean bloom() { return bloom; }
+    /** Client-thread camera control; changes optical presentation only. */
+    public void setBloom(boolean enabled) { bloom = enabled; }
     public float bloomStrength() { return bloomStrength; }
     public float bloomThreshold() { return bloomThreshold; }
     public float bloomRadius() { return bloomRadius; }

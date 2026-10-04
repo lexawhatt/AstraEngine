@@ -7,10 +7,20 @@ changes its apparent size and surroundings continuously.
 
 ## Exploring
 
-Press **R** to enter Rocket mode, then **M -> Cosmic atlas**, or use
-`/astra-flight atlas`. Select a galaxy in the left column and an object in the
-right column. **Chart and aim** asks the server to add that public destination
-to your chart and turns the camera toward it after acknowledgement.
+Press **R** to enter Rocket mode, then **M -> Atlas**, or use
+`/astra-flight atlas`. The arrow controls above the chart select a galaxy; the
+chart projects its public regions onto the galaxy's local XZ plane. Search the
+right-hand list by name, identifier or region type, then select a row or chart
+marker. Middle-drag pans, the wheel zooms, **F** centers the selection and
+**Home** resets the view. These shortcuts do not intercept text entry.
+**Chart and aim** asks the server to add that public destination to your chart
+and turns the camera toward it after acknowledgement. **Jump to system** remains
+subject to the server's navigation policy and visit checks.
+
+The translucent navigation panels support logical GUI sizes of 480x270 and up.
+Grid and label switches change only the chart presentation; **Camera** opens the
+existing flight and exposure controls. Filtering, selecting and centering do not
+change discovery or visits.
 
 Use `/astra-flight speed galactic` for a distant galaxy or galactic-center trip,
 then hold **W**. Charting never teleports the camera or grants a visit. The first

@@ -1,0 +1,13 @@
+{
+  "vertex": "astraengine_verify:exposure_extract_pair",
+  "fragment": "astraengine_verify:exposure_extract_pair",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "Source"
+    }
+  ],
+  "uniforms": []
+}

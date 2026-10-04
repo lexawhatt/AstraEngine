@@ -5,6 +5,8 @@ uniform sampler2D Transport;
 uniform mat4 InverseViewProjection;
 uniform vec2 TransportSize;
 uniform float Exposure;
+uniform sampler2D ExposureState;
+uniform int AutoExposure;
 in vec2 clipPosition;
 out vec4 fragColor;
 #moj_import <astraengine:celestial_display.glsl>
@@ -47,7 +49,8 @@ void main() {
     if (integrated.a > 0.99999 && dot(integrated.rgb, vec3(1.0)) < 0.00001) { fragColor = scene; return; }
     // Invert only the display shoulder for composition; do not expose/tonemap the
     // host scene again. This preserves an exact identity when transport is absent.
+    float metered = AutoExposure != 0 ? exp2(texture(ExposureState, vec2(0.5)).r) : 1.0;
     vec3 radiance = celestialRadiance(scene.rgb) * clamp(integrated.a, 0.0, 1.0)
-                  + max(integrated.rgb, vec3(0.0)) * Exposure;
+                  + max(integrated.rgb, vec3(0.0)) * Exposure * metered;
     fragColor = vec4(celestialDisplay(radiance, 1.0), scene.a);
 }

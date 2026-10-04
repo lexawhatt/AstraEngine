@@ -47,6 +47,8 @@ retain a protective flight envelope. Ordinary old worlds retain their saved
 | --- | --- |
 | Enter / leave Rocket mode | R |
 | Open map | M |
+| Camera controls / return to view | K |
+| Hide flight instruments | F1 |
 | Close map | M / Escape / Close |
 | Refresh the current visited system's neighborhood | C |
 | Yaw / pitch | Mouse |
@@ -60,11 +62,16 @@ retain a protective flight envelope. Ordinary old worlds retain their saved
 | Focus selected body/system | F while the map is open |
 | Reset current chart framing | Home while the map is open |
 
-Flight keys can be remapped in Minecraft's control settings. Map F/Home shortcuts are screen-local. Flight uses first-person
+Flight keys can be remapped in Minecraft's control settings. Map F/Home shortcuts are screen-local;
+typing in Search retains those keys as text and cursor input. Flight uses first-person
 view and restores the previous camera mode on exit. This is currently an
 inspection free camera: rotation crosses the poles, roll is controlled manually,
 and movement follows all three rotated camera axes. Q/E do not drop items or
 open the inventory during flight.
+
+If another mod also binds M (for example Xaero's World Map), assign Astra's map
+an unused key in Controls. Astra does not replace another mod's binding. During
+flight, **K > Map** also opens the chart without the shared map shortcut.
 
 In manual flight, releasing movement keys or pressing B immediately sets server
 velocity to zero. Opening a screen or losing focus sends a stop request. Camera
@@ -114,12 +121,18 @@ Client commands provide the main actions and precise settings:
 ```
 
 `smoothness` accepts `0..0.95`: zero gives direct camera response, while higher
-values increase smoothing. `exposure` accepts `0.1..4`. The map's Smoothing and
-Exposure buttons cycle through several values. These visual settings belong to
-the client session and do not change celestial parameters.
+values increase smoothing. `exposure` accepts `0.1..4`. The map's Camera button
+or **K** opens non-pausing controls for smoothing, Auto / Manual exposure, bloom,
+the reticle and object information. Exposure buttons adjust half stops and Reset
+returns the multiplier to 1. The EV readout is `log2(multiplier)`; in Auto it is
+compensation, not a readback of the GPU's adapting exposure. Switching to Manual
+uses that multiplier directly; it does not lock the last automatic value.
+These settings belong to the client session and do not change celestial parameters.
 `/astra-render environment` selects ordinary Astra environments; Rocket mode uses
 a separate astronomical sky. Exposure is shared with `/astra-render exposure`;
-the Exposure button and flight command change the same value.
+the camera panel and flight command change the same value. Both exposure modes
+use the existing HDR celestial scene before display mapping. This does not add
+HDR-monitor output or turn Minecraft's separate opaque LDR lighting into HDR.
 
 Speed presets are `local` = 10 AU/s, `interstellar` = 1 light-year/s, and
 `galactic` = 10000 light-years/s. A numeric value is meters per second. They are

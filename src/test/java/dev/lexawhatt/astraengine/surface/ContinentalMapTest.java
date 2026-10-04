@@ -65,6 +65,36 @@ class ContinentalMapTest {
     }
 
     @Test
+    void scaledOrbitalTilesKeepExactCanonicalSamplesWithoutRelaxingLegacyGridBounds() {
+        int size = 65, scale = 16;
+        double spacing = 1024;
+        for (var direction : new SpaceVector[] {new SpaceVector(1, .3, -.2), new SpaceVector(0, 1, 0)}) {
+            var grid = SurfaceHeightTile.Grid.at(direction, ContinentalTerrain.RADIUS_METERS, size, spacing);
+            assertThrows(IllegalArgumentException.class, () -> SurfaceHeightTile.Grid.at(
+                    direction, ContinentalTerrain.RADIUS_METERS, size, spacing * scale));
+            var map = ContinentalMap.tile(TERRAIN, grid, scale, () -> false);
+            assertEquals(size, map.width());
+            assertEquals(size, map.height());
+            var data = FloatBuffer.allocate(size * size * 4);
+            map.writeTo(data);
+            for (int row : new int[] {0, 17, 32, 51, 64}) {
+                for (int column : new int[] {0, 11, 32, 49, 64}) {
+                    double x = (column - 32) * spacing * scale;
+                    double z = (row - 32) * spacing * scale;
+                    var radial = grid.up().multiply(ContinentalTerrain.RADIUS_METERS)
+                            .add(grid.east().multiply(x)).add(grid.south().multiply(z)).normalized();
+                    var sample = TERRAIN.sample(radial);
+                    int offset = (row * size + column) * 4;
+                    assertEquals(sample.heightMeters(), data.get(offset), .001);
+                    assertEquals(sample.temperature(), data.get(offset + 1), .00001);
+                    assertEquals(sample.moisture(), data.get(offset + 2), .000001);
+                    assertEquals(sample.mountainMask(), data.get(offset + 3), .000001);
+                }
+            }
+        }
+    }
+
+    @Test
     void invalidAndRetiredRequestsNeverYieldPartialMaps() {
         assertThrows(IllegalArgumentException.class, () -> ContinentalMap.globe(TERRAIN, 1026, () -> false));
         assertThrows(IllegalArgumentException.class, () -> ContinentalMap.globe(TERRAIN, 64, () -> false));
@@ -75,5 +105,12 @@ class ContinentalMapTest {
         assertThrows(CancellationException.class,
                 () -> ContinentalMap.tile(TERRAIN, grid, () -> checks.incrementAndGet() == 3));
         assertEquals(3, checks.get());
+        for (int scale : new int[] {0, 3, 32}) {
+            assertThrows(IllegalArgumentException.class, () -> ContinentalMap.tile(TERRAIN, grid, scale, () -> false));
+        }
+        AtomicInteger scaledChecks = new AtomicInteger();
+        assertThrows(CancellationException.class,
+                () -> ContinentalMap.tile(TERRAIN, grid, 16, () -> scaledChecks.incrementAndGet() == 3));
+        assertEquals(3, scaledChecks.get());
     }
 }

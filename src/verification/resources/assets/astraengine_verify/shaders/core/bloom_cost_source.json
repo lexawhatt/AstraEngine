@@ -1,0 +1,19 @@
+{
+  "vertex": "astraengine_verify:bloom_cost_source",
+  "fragment": "astraengine_verify:bloom_cost_source",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "FrameSize",
+      "type": "float",
+      "count": 2,
+      "values": [
+        1920,
+        1080
+      ]
+    }
+  ]
+}

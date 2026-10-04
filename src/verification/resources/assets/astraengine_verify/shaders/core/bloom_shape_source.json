@@ -1,0 +1,19 @@
+{
+  "vertex": "astraengine_verify:bloom_shape_source",
+  "fragment": "astraengine_verify:bloom_shape_source",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "ProbePoint",
+      "type": "float",
+      "count": 2,
+      "values": [
+        960,
+        540
+      ]
+    }
+  ]
+}

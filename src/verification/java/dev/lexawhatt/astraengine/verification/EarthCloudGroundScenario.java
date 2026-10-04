@@ -1,6 +1,7 @@
 package dev.lexawhatt.astraengine.verification;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import dev.lexawhatt.astraengine.client.render.OverworldSkyRenderer;
 import dev.lexawhatt.astraengine.client.render.FullscreenPass;
 import dev.lexawhatt.astraengine.client.sky.SkyStateClient;
@@ -26,6 +27,8 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.CloudStatus;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,7 +36,9 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.opengl.GL11;
@@ -61,6 +66,35 @@ final class EarthCloudGroundScenario {
             new View("below-remnant", 500, -25, 6000, 0, true),
             new View("after-reload-healthy", 500, -25, 6000, 0, true)
     };
+    private static final View[] HANDOFF_VIEWS = {
+            new View("32km-clouds", 32_000, 16.260205f, 6000, 0, true),
+            new View("32km-clear", 32_000, 16.260205f, 6000, 0, false),
+            new View("32km-clouds-return", 32_000, 16.260205f, 6000, 0, true)
+    };
+    private static final View[] UPPER_AIR_VIEWS = {
+            new View("47.9km", 47_900, 16.260205f, 6000, 0, false),
+            new View("48km", 48_000, 16.260205f, 6000, 0, false),
+            new View("70km", 70_000, 16.260205f, 6000, 0, false),
+            new View("70km-unavailable", 70_000, 16.260205f, 6000, 0, false),
+            new View("47.9km-descent", 47_900, 16.260205f, 6000, 0, false)
+    };
+    private static final View[] MATERIAL_VIEWS = {
+            new View("material-32km-fixed", 32_000, 16.260205f, 6000, 0, true),
+            new View("material-32km-auto", 32_000, 16.260205f, 6000, 0, true),
+            new View("material-join-fixed", 0, 8, 6000, 0, true),
+            new View("material-join-auto", 0, 8, 6000, 0, true)
+    };
+    private final boolean material;
+    private final boolean upperAir;
+    private boolean upperMapRequested;
+    private UpperAirLandscapeQualification upperCheck;
+    private final boolean handoff;
+    private final View[] views;
+    private final Consumer<RenderLevelStageEvent> handoffBefore = event -> handoffCapture(event, false);
+    private final Consumer<RenderLevelStageEvent> handoffAfter = event -> handoffCapture(event, true);
+    private boolean foregroundReady, captureRequested, handoffCaptured;
+    private float[] beforeDepth, beforeHostDepth, beforeColor;
+    private Exception handoffFailure;
     private final Minecraft game = Minecraft.getInstance();
     private final SkyStateClient ordering = new SkyStateClient();
     private final StringBuilder evidence = new StringBuilder("Canonical Earth ground cloud transport\n");
@@ -79,7 +113,18 @@ final class EarthCloudGroundScenario {
     private long frozenGameTime = -1;
     private ShaderInstance preReloadShader;
 
-    EarthCloudGroundScenario() {
+    EarthCloudGroundScenario() { this(false); }
+
+    /** The bounded handoff variant uses actual chart rendering and one foreground cube, never a private Cosmos draw. */
+    EarthCloudGroundScenario(boolean handoff) { this(handoff, false); }
+
+    EarthCloudGroundScenario(boolean handoff, boolean upperAir) { this(handoff, upperAir, false); }
+
+    EarthCloudGroundScenario(boolean handoff, boolean upperAir, boolean material) {
+        this.material = material;
+        this.handoff = handoff;
+        this.upperAir = upperAir;
+        views = material ? MATERIAL_VIEWS : upperAir ? UPPER_AIR_VIEWS : handoff ? HANDOFF_VIEWS : VIEWS;
         game.options.renderDistance().set(6); game.options.simulationDistance().set(5); game.options.broadcastOptions();
         game.options.hideGui = true; game.options.bobView().set(false); game.options.fov().set(70);
         game.options.pauseOnLostFocus = false;
@@ -97,28 +142,55 @@ final class EarthCloudGroundScenario {
         game.player.connection.sendCommand("astra-render shafts false");
         game.player.connection.sendCommand("astra-render quality balanced");
         NeoForge.EVENT_BUS.addListener(frames);
+        if (handoff) {
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, handoffBefore);
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, handoffAfter);
+            evidence.append("Actual chart cloud handoff: three 32km views, fixed exposure1, shafts off; no FPS claim.\n");
+        }
     }
 
     boolean tick() throws Exception {
+        try { return tickOwned(); }
+        catch (Exception failure) {
+            if (upperCheck != null) {
+                try { upperCheck.close(); } catch (Exception cleanup) { failure.addSuppressed(cleanup); }
+            }
+            throw failure;
+        }
+    }
+
+    private boolean tickOwned() throws Exception {
+        if (upperAir && upperCheck == null) {
+            if (game.screen instanceof dev.lexawhatt.astraengine.client.flight.CosmosMapScreen map) {
+                var controller = map.controller(); map.onClose();
+                upperCheck = new UpperAirLandscapeQualification(controller, evidence);
+            } else if (!upperMapRequested && game.screen == null && game.getOverlay() == null) {
+                game.player.connection.sendCommand("astra-flight map"); upperMapRequested = true;
+            }
+            return false;
+        }
+        if (handoffFailure != null) { throw handoffFailure; }
         if (!pending.isDone()) { return false; }
         pending.join();
         if (step == 0) {
+            if (upperCheck != null) { upperCheck.beginPose(views[view].name); }
             configure(); step = 1; frameCount = 0; sourceReadyFrame = -1;
+            foregroundReady = false; handoffCaptured = false;
             configuredAt = System.nanoTime(); return false;
         }
-        require(System.nanoTime() - configuredAt < 120_000_000_000L, "Cloud ground view timed out: " + VIEWS[view].name);
+        require(System.nanoTime() - configuredAt < 120_000_000_000L, "Cloud ground view timed out: " + views[view].name);
         if (game.level.effects() instanceof AstralOverworldEffects activeEffects) {
             var activeSky = activeEffects.skyState();
             var direction = activeSky.toHostDirection(game.level, activeSky.sample(game.level, 0).sunDirection());
             game.player.setYRot((float) Math.toDegrees(Math.atan2(-direction.x(), direction.z())));
-            game.player.setXRot(VIEWS[view].pitch);
+            game.player.setXRot(views[view].pitch);
         }
         if (game.screen != null || game.getOverlay() != null || frameCount < 30
                 || !game.level.dimension().equals(EarthWorlds.dimension(expectedChart))) { return false; }
         require(game.level.effects() instanceof AstralOverworldEffects, "Canonical Earth sky effects missing");
         var effects = (AstralOverworldEffects) game.level.effects();
         var sky = effects.skyState();
-        View current = VIEWS[view];
+        View current = views[view];
         if (game.level.getDayTime() != current.day || sky.earthDayTime() != current.day
                 || Math.abs(sky.earthRain() - current.rain) > .0001) { sourceReadyFrame = -1; return false; }
         var renderer = (OverworldSkyRenderer) field(effects, "renderer");
@@ -164,7 +236,26 @@ final class EarthCloudGroundScenario {
         }
         if (frozenGameTime < 0) { frozenGameTime = sky.earthGameTime(game.level); }
         require(sky.earthGameTime(game.level) == frozenGameTime, "Frozen source wind drifted across cloud comparisons");
-        verifyWeatherOrdering(sky);
+        if (!handoff && !upperAir && !material) { verifyWeatherOrdering(sky); }
+        if (material) {
+            if (!foregroundReady) { placeForeground(); frameCount = 0; return false; }
+            if (field(field(renderer, "landscape"), "frameDepth") == null) { return false; }
+            var terrain = (ShaderInstance) field(field(renderer, "landscape"), "terrain");
+            if (current.altitude == 0 && values(terrain, "NearCoverage", 1)[0] <= 0) { return false; }
+            if (System.nanoTime() - configuredAt < 8_000_000_000L) { return false; }
+            verifyMaterialBindings(renderer, transport);
+            if (view == 0) { verifyZeroSource(transport); }
+        }
+        if (upperAir) {
+            if (!foregroundReady) { placeForeground(); frameCount = 0; return false; }
+            if (!upperCheck.capture(expectedChart, current.altitude)) { return false; }
+        }
+        if (handoff) {
+            if (!foregroundReady) { placeForeground(); frameCount = 0; return false; }
+            if (field(field(renderer, "landscape"), "frameDepth") == null) { return false; }
+            if (current.clouds && !(boolean) field(volumes, "landscapeComposed")) { return false; }
+            if (!handoffCaptured) { captureRequested = true; return false; }
+        }
         if (view == 9) {
             healthyLinear = linear; require(linear > .00001, "Healthy cloud probe contained no scattering");
             verifyZeroSource(transport);
@@ -189,28 +280,43 @@ final class EarthCloudGroundScenario {
         Files.writeString(directory.resolve("earth-cloud-ground.txt"), evidence, StandardOpenOption.CREATE,
                 StandardOpenOption.TRUNCATE_EXISTING);
         require(GL11.glGetError() == GL11.GL_NO_ERROR, "Ground clouds left an OpenGL error");
-        if (++view == VIEWS.length) {
-            ordering.logout(null); firstLevel = null; NeoForge.EVENT_BUS.unregister(frames); return true;
+        if (++view == views.length) {
+            ordering.logout(null); firstLevel = null; NeoForge.EVENT_BUS.unregister(frames);
+            if (upperCheck != null) { upperCheck.close(); }
+            if (handoff) {
+                NeoForge.EVENT_BUS.unregister(handoffBefore); NeoForge.EVENT_BUS.unregister(handoffAfter);
+            }
+            return true;
         }
         if (view == 11) { pending = game.reloadResourcePacks(); }
         step = 0; return false;
     }
 
     private void configure() {
-        View current = VIEWS[view];
+        View current = views[view];
         game.options.cloudStatus().set(current.clouds ? CloudStatus.FANCY : CloudStatus.OFF);
+        if (material) {
+            game.player.connection.sendCommand("astra-render auto-exposure " + current.name.endsWith("-auto"));
+        }
         var server = game.getSingleplayerServer();
         pending = CompletableFuture.runAsync(() -> {
             var source = server.overworld(); var player = server.getPlayerList().getPlayers().getFirst();
             source.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
             source.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE).set(false, server);
             source.setDayTime(current.day); source.setRainLevel(current.rain); source.setThunderLevel(0);
-            var address = new GeographicPosition(LATITUDE, LONGITUDE, current.altitude);
+            // Pin camera altitude, not feet altitude, at the exact48km suppression threshold.
+            double feetAltitude = current.altitude - (upperAir ? player.getEyeHeight() : 0);
+            var address = new GeographicPosition(handoff || upperAir || material ? Math.toRadians(35) : LATITUDE,
+                    handoff || upperAir || material ? Math.toRadians(-1) : LONGITUDE, feetAltitude);
             var ground = new ContinentalTerrain(EarthWorlds.terrainVersion(server), ContinentalTerrain.SEED)
                     .sample(address.normal());
-            require(ground.heightMeters() < 420 && ground.waterMeters() < 420,
+            if (material && current.altitude == 0) {
+                address = new GeographicPosition(address.latitudeRadians(), address.longitudeRadians(),
+                        Math.max(ground.heightMeters(), ground.waterMeters()) + 80);
+            }
+            require(handoff || upperAir || material || ground.heightMeters() < 420 && ground.waterMeters() < 420,
                     "Ground cloud fixture location is no longer below its lowest camera");
-            if (view == 1) {
+            if (!handoff && !upperAir && !material && view == 1) {
                 var weather = SkyService.weather(server);
                 var state = EarthCloudState.sample(weather.gameTime(), 0, .65f, weather.seasonPhase(), 0, 0, 1);
                 var point = address.normal().multiply(6371 + current.altitude * .001);
@@ -237,6 +343,165 @@ final class EarthCloudGroundScenario {
             PacketDistributor.sendToPlayer(player, new SolarPayload(solar.snapshot()));
             sourceWeather = SkyService.weather(server); SkyService.sendWeather(player);
         }, server);
+    }
+
+    private void verifyMaterialBindings(OverworldSkyRenderer renderer, ShaderInstance transport) throws Exception {
+        Object landscape = field(renderer, "landscape");
+        var terrain = (ShaderInstance) field(landscape, "terrain");
+        var skyCompose = (ShaderInstance) field(field(renderer, "bloom"), "composite");
+        boolean automatic = views[view].name.endsWith("-auto");
+        require(terrain.getUniform("EarthOpticsReady").getIntBuffer().get(0) == 1,
+                "Actual native material has no ready optical columns");
+        require(terrain.getUniform("AutoExposure").getIntBuffer().get(0) == (automatic ? 1 : 0),
+                "Actual native material did not consume the requested camera mode");
+        require(terrain.getUniform("AutoExposure").getIntBuffer().get(0)
+                        == skyCompose.getUniform("AutoExposure").getIntBuffer().get(0),
+                "Native material and ground sky disagree on the shown camera mode");
+        require(Arrays.equals(values(terrain, "EarthCloudSun", 3), values(transport, "EarthCloudSun", 3))
+                        && Arrays.equals(values(terrain, "EarthCloudParams", 4), values(transport, "EarthCloudParams", 4)),
+                "Native material and cloud transport disagree on body-space Sun/source/weather");
+        float shownEv = 0;
+        if (views[view].altitude > 16_000) {
+            var orbit = (ShaderInstance) field(field(landscape, "weatherOwner"), "shader");
+            float[] nativeSun = values(terrain, "EarthCloudSun", 3), orbitalSun = values(orbit, "EarthCloudSun", 3);
+            double maximumError = 0;
+            for (int i = 0; i < 3; i++) { maximumError = Math.max(maximumError, Math.abs(nativeSun[i] - orbitalSun[i])); }
+            require(maximumError < .00001, "Frozen native/orbital body-space Sun differs: " + maximumError);
+            evidence.append("nativeOrbitalSunError=").append(maximumError).append('\n');
+        }
+        if (automatic) {
+            Object nativeTexture = ((java.util.Map<?, ?>) field(terrain, "samplerMap")).get("ExposureState");
+            Object skyTexture = ((java.util.Map<?, ?>) field(skyCompose, "samplerMap")).get("ExposureState");
+            require(nativeTexture instanceof Integer id && id != 0 && nativeTexture.equals(skyTexture),
+                    "Native material and sky did not bind the same locked exposure history");
+            Object[] histories = (Object[]) field(field(landscape, "exposure"), "history");
+            boolean found = false;
+            for (Object target : histories) {
+                if (target != null && nativeTexture.equals(field(target, "texture"))) {
+                    shownEv = readTransport(target)[0]; found = true; break;
+                }
+            }
+            require(found && Float.isFinite(shownEv), "Native material camera history is missing/non-finite");
+        }
+        Object volumes = field(renderer, "volumes");
+        float[] opaqueDepth = readAttachment((RenderTarget) field(volumes, "scene"), GL11.GL_DEPTH_COMPONENT);
+        int hostPixels = 0;
+        for (float depth : opaqueDepth) { if (depth < .999999f) { hostPixels++; } }
+        require(hostPixels > 1000, "Material view lacks actual nearby host geometry");
+        evidence.append(views[view].name).append(" nativeMaterial=bounded-reflectance")
+                .append(" automatic=").append(automatic).append(" shownEv=").append(shownEv)
+                .append(" hostPixels=").append(hostPixels)
+                .append(" cameraAltitude=").append(game.gameRenderer.getMainCamera().getPosition().y
+                        + expectedChart.altitudeOriginMeters())
+                .append(" nearCoverage=").append(values(terrain, "NearCoverage", 1)[0])
+                .append(" hostFarPlane=").append(values(terrain, "HostFarPlane", 1)[0])
+                .append(" bodySun=").append(Arrays.toString(values(terrain, "EarthCloudSun", 3)))
+                .append(" materialSource=").append(Arrays.toString(values(terrain, "EarthCloudParams", 4)))
+                .append(" inheritedDisplayHaze=true noFPSClaim=true\n");
+    }
+
+    private void placeForeground() {
+        var eye = game.player.getEyePosition();
+        var forward = game.player.getLookAngle();
+        var left = new net.minecraft.world.phys.Vec3(-forward.z, 0, forward.x).normalize();
+        var center = BlockPos.containing(eye.add(forward.scale(15)).add(left.scale(5)));
+        var server = game.getSingleplayerServer();
+        pending = server.submit(() -> {
+            var level = server.getPlayerList().getPlayers().getFirst().serverLevel();
+            for (int x = -1; x <= 1; x++) {
+                for (int y = -1; y <= 1; y++) {
+                    for (int z = -1; z <= 1; z++) {
+                        require(level.setBlock(center.offset(x, y, z), Blocks.WHITE_CONCRETE.defaultBlockState(), 3)
+                                        || level.getBlockState(center.offset(x, y, z)).is(Blocks.WHITE_CONCRETE),
+                                "Could not place disposable foreground cube inside the current altitude band");
+                    }
+                }
+            }
+        });
+        foregroundReady = true;
+    }
+
+    private void handoffCapture(RenderLevelStageEvent event, boolean after) {
+        if (!captureRequested || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL
+                || game.level == null || game.screen != null || game.getOverlay() != null) { return; }
+        try {
+            var renderer = field(game.level.effects(), "renderer");
+            var volumes = field(renderer, "volumes");
+            var main = game.getMainRenderTarget();
+            var directory = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(directory);
+            String label = "earth-cloud-handoff-" + views[view].name;
+            if (!after) {
+                if (views[view].clouds) {
+                    require((boolean) field(volumes, "landscapeComposed"), "Early native cloud pass did not run");
+                    require((boolean) field(volumes, "terrainDepthCaptured"), "Actual opaque depth was not captured");
+                    beforeHostDepth = readAttachment((RenderTarget) field(volumes, "scene"), GL11.GL_DEPTH_COMPONENT);
+                } else { beforeHostDepth = null; }
+                beforeDepth = readAttachment(main, GL11.GL_DEPTH_COMPONENT);
+                beforeColor = readAttachment(main, GL11.GL_RGBA);
+                try (NativeImage image = Screenshot.takeScreenshot(main)) {
+                    image.writeToFile(directory.resolve(label + "-before-late.png"));
+                }
+                return;
+            }
+            require(beforeDepth != null && beforeColor != null, "Missing same-frame pre-composition capture");
+            float[] depth = readAttachment(main, GL11.GL_DEPTH_COMPONENT);
+            float[] color = readAttachment(main, GL11.GL_RGBA);
+            int foreground = 0, background = 0, changedForeground = 0, changedBackground = 0, changedDepth = 0;
+            for (int pixel = 0; pixel < depth.length; pixel++) {
+                if (Float.floatToIntBits(depth[pixel]) != Float.floatToIntBits(beforeDepth[pixel])) { changedDepth++; }
+                boolean host = beforeHostDepth != null && beforeHostDepth[pixel] < .999999f;
+                if (host) { foreground++; } else { background++; }
+                boolean changed = false;
+                for (int channel = 0; channel < 4; channel++) {
+                    int offset = pixel * 4 + channel;
+                    changed |= Float.floatToIntBits(color[offset]) != Float.floatToIntBits(beforeColor[offset]);
+                }
+                if (changed) { if (host) { changedForeground++; } else { changedBackground++; } }
+            }
+            try (NativeImage image = Screenshot.takeScreenshot(main)) {
+                image.writeToFile(directory.resolve(label + "-after-late.png"));
+            }
+            evidence.append(label).append(" hostPixels=").append(foreground).append(" backgroundPixels=").append(background)
+                    .append(" changedForeground=").append(changedForeground).append(" changedBackground=").append(changedBackground)
+                    .append(" changedMainDepth=").append(changedDepth).append(" dimension=")
+                    .append(game.level.dimension().location()).append('\n');
+            Files.writeString(directory.resolve("earth-cloud-handoff.txt"), evidence);
+            require(changedDepth == 0, "Late cloud composition changed host/main depth");
+            require(changedBackground == 0, "Late cloud composition applied transport again over clouded background");
+            require(changedForeground == 0, "Nearby opaque cube above the entire cloud shell received cloud transport");
+            if (views[view].clouds) {
+                require(foreground > 1000 && background > 100000, "Ordinary handoff fixture lacks visible host and background coverage");
+                var compose = (ShaderInstance) field(volumes, "compose");
+                require(compose.getUniform("DistantReady").getIntBuffer().get(0) == 0
+                                && compose.getUniform("NativeDepthOnly").getIntBuffer().get(0) == 0,
+                        "Late composition retained native distant depth ownership");
+                require(field(volumes, "frame") == null, "Final host pass retained the completed extraction");
+            }
+            require(GL11.glGetError() == GL11.GL_NO_ERROR, "Ordinary handoff capture left an OpenGL error");
+            beforeDepth = null; beforeHostDepth = null; beforeColor = null;
+            captureRequested = false; handoffCaptured = true;
+        } catch (Exception failure) { handoffFailure = failure; captureRequested = false; }
+    }
+
+    static float[] readAttachment(RenderTarget target, int format) {
+        int previous = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+        int[] parameters = {GL11.GL_PACK_ALIGNMENT, GL11.GL_PACK_ROW_LENGTH, GL11.GL_PACK_SKIP_ROWS,
+                GL11.GL_PACK_SKIP_PIXELS, GL11.GL_PACK_SWAP_BYTES, GL11.GL_PACK_LSB_FIRST};
+        int[] saved = new int[parameters.length];
+        for (int i = 0; i < parameters.length; i++) { saved[i] = GL11.glGetInteger(parameters[i]); }
+        float[] pixels = new float[target.width * target.height * (format == GL11.GL_RGBA ? 4 : 1)];
+        try {
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+            for (int parameter : parameters) { GL11.glPixelStorei(parameter, parameter == GL11.GL_PACK_ALIGNMENT ? 4 : 0); }
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
+            GL11.glReadPixels(0, 0, target.width, target.height, format, GL11.GL_FLOAT, pixels);
+            return pixels;
+        } finally {
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pack);
+            for (int i = 0; i < parameters.length; i++) { GL11.glPixelStorei(parameters[i], saved[i]); }
+        }
     }
 
     private void verifyWeatherOrdering(SkyStateClient sky) throws Exception {

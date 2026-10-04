@@ -6,6 +6,8 @@ uniform int ProbeMaterial;
 uniform int ProbeMode;
 uniform vec3 ProbeDirection;
 #moj_import <astraengine:continental_surface.glsl>
+#moj_import <astraengine:celestial_display.glsl>
+#moj_import <astraengine:earth_material.glsl>
 out vec4 fragColor;
 
 // Retained pre-optimization evaluator. This intentionally does not call the lazy selection helper:
@@ -40,7 +42,9 @@ vec4 eagerContinentalSample(vec3 p, bool material) {
 }
 
 void main() {
-    if (ProbeMode == 0) { fragColor = continentalField(ProbeData, ProbeUv, ProbeMaterial != 0); }
+    if (ProbeMode == 4) { fragColor = vec4(earthMaterialResponse(ProbeDirection), earthCloudMaterialResponse().r); }
+    else if (ProbeMode == 5) { fragColor = vec4(celestialDisplay(earthMaterialResponse(ProbeDirection), 1.0), 1.0); }
+    else if (ProbeMode == 0) { fragColor = continentalField(ProbeData, ProbeUv, ProbeMaterial != 0); }
     else if (ProbeMode == 1 || (ProbeMode == 3 && gl_FragCoord.x < 1.0)) {
         fragColor = continentalSample(ProbeDirection, ProbeMaterial != 0);
     }

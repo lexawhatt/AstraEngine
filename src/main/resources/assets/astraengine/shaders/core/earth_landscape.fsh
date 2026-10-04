@@ -8,6 +8,9 @@ uniform float NearCoverage;
 uniform float HostFarPlane;
 uniform vec2 BandAltitude;
 uniform vec2 CloudWind;
+uniform sampler2D ExposureState;
+uniform int AutoExposure;
+uniform float Exposure;
 in vec3 localPosition;
 in vec3 localNormal;
 in vec3 materialColor;
@@ -17,6 +20,8 @@ out vec4 fragColor;
 #moj_import <astraengine:cloud_density.glsl>
 #moj_import <astraengine:earth_optics.glsl>
 #moj_import <astraengine:earth_clouds.glsl>
+#moj_import <astraengine:earth_surface_lighting.glsl>
+#moj_import <astraengine:celestial_display.glsl>
 float materialHash(ivec2 p) {
     uvec2 cell = uvec2(p) & uvec2(255u);
     uint value = cell.x * 1664525u ^ cell.y * 1013904223u;
@@ -59,8 +64,33 @@ void main() {
     // to the same stellar light as land; this is neither emissive water nor a second exposure clock.
     float fresnel = pow(1.0 - clamp(dot(normal, normalize(-localPosition)), 0.0, 1.0), 5.0);
     color = mix(color, mix(color, HazeColor * 0.8, 0.04 + fresnel * 0.15), 1.0 - land);
-    color += materialColor * Flash * 0.25;
     float distance = length(localPosition);
+    if (CloudPlanet.w > 0.0) {
+        // Only nearby voxel joins retain the host's cardinal-face display lighting. Beyond
+        // its actual far-plane neighborhood, owned Earth terrain consumes the same linear
+        // source and reflectance as the orbital surface and cloud transport.
+        vec3 bodyPointKm = CloudPlanet.xyz + CloudLocalToBody * (localPosition * 0.001);
+        vec3 bodyNormal = normalize(CloudLocalToBody * normal);
+        vec3 bodyUp = normalize(bodyPointKm);
+        vec3 bodyView = normalize(CloudLocalToBody * (-localPosition));
+        vec3 direct = earthSunTransmission(bodyPointKm, CloudPlanet.w, EarthCloudSun, 0.00465);
+        vec3 sky = earthDiffuseSkyIrradiance(bodyPointKm, CloudPlanet.w, EarthCloudSun);
+        float incident = earthIncidentIrradiance(EarthCloudParams.w);
+        float cosine = max(0.0, dot(bodyNormal, EarthCloudSun));
+        vec3 radiance = earthMaterialResponse(albedo) * (incident / EARTH_PI)
+                * (direct * cosine * cloudShadow + sky * earthSkyHemisphereFraction(bodyNormal, bodyUp));
+        float reflected = earthWaterPointBrdf(bodyUp, bodyView, EarthCloudSun)
+                * max(0.0, dot(bodyUp, EarthCloudSun));
+        radiance += direct * incident * reflected * (1.0 - land) * cloudShadow;
+        float gain = AutoExposure != 0 ? exp2(texture(ExposureState, vec2(0.5)).r) : 1.0;
+        vec3 ownedDisplay = celestialDisplay(radiance, Exposure * gain);
+        float ownedWeight = smoothstep(max(1.0, HostFarPlane * 0.9),
+                max(2.0, HostFarPlane * 1.8), distance);
+        color = mix(color, ownedDisplay, ownedWeight);
+        // The shared incident source already contains the diagnostic flash. Do not add it twice.
+    } else { color += materialColor * Flash * 0.25; }
+    // Retained host-compatible display haze is an explicit remaining approximation, not a
+    // finite-air radiance solution. It must be qualified separately from the linear material.
     float haze = 1.0 - exp(-distance * AtmosphereDensity / 22000.0);
     fragColor = vec4(mix(color, HazeColor, haze), 1.0);
 }

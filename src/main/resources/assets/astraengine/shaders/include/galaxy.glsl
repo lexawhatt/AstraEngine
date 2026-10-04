@@ -1,3 +1,5 @@
+#moj_import <astraengine:stellar_radiance.glsl>
+
 // Shared atlas geometry is expressed in each galaxy's radius and oriented axes.
 // This is bounded artistic radiative transfer, not an N-body or spectral simulation.
 bool atlasSegment(vec3 observer, vec3 ray, vec3 extent, out float first, out float last) {
@@ -362,14 +364,19 @@ vec3 galacticSky(vec3 worldRay, float pixelAngle, vec3 derivativeStars) {
         if (region >= RegionCount) { break; }
         color = atlasRegion(color, worldRay, region, pixelAngle);
     }
+    // The volume/population colors are authored scenery, not a photometric catalog.
+    // A shared scene-linear night scale keeps them below a daylight exposure without
+    // a planet-dependent visibility mask. Automatic exposure can reveal them at night.
+    color *= STELLAR_BACKGROUND_SCALE;
     for (int star = 0; star < 24; star++) {
         if (star >= CatalogStarCount) { break; }
         vec4 source = CatalogStarDirection[star];
         float along = dot(worldRay, source.xyz);
         if (along <= 0.0) { continue; }
         vec3 offset = source.xyz - worldRay * along;
-        float width = max(0.00004, pixelAngle * 0.8);
-        color += CatalogStarColor[star] * source.w * exp(-dot(offset, offset) / (width * width));
+        float width = max(0.00004, pixelAngle * 1.5);
+        color += stellarTint(CatalogStarColor[star])
+               * stellarPointRadiance(source.w, dot(offset, offset), width);
     }
     return max(color, vec3(0));
 }

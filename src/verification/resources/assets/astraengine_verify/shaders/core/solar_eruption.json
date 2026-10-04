@@ -1,0 +1,90 @@
+{
+  "vertex": "astraengine_verify:solar_eruption",
+  "fragment": "astraengine_verify:solar_eruption",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "Evolution",
+      "type": "float",
+      "count": 4,
+      "values": [
+        1,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "SolarLight",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0.035,
+        0,
+        0.12,
+        0
+      ]
+    },
+    {
+      "name": "Time",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "Detail",
+      "type": "int",
+      "count": 1,
+      "values": [
+        5
+      ]
+    },
+    {
+      "name": "PhysicalRadius",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.00465
+      ]
+    },
+    {
+      "name": "PixelAngle",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.001
+      ]
+    },
+    {
+      "name": "AngularExtent",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "Center",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "ComponentIndex",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    }
+  ]
+}

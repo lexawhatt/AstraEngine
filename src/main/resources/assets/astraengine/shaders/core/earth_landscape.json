@@ -10,6 +10,12 @@
   "samplers": [
     {
       "name": "CloudNoise"
+    },
+    {
+      "name": "EarthOpticalColumns"
+    },
+    {
+      "name": "ExposureState"
     }
   ],
   "uniforms": [
@@ -245,6 +251,38 @@
         66,
         528,
         8
+      ]
+    },
+    {
+      "name": "EarthOpticsReady",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "EarthOpticsRadius",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "AutoExposure",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "Exposure",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1
       ]
     }
   ]

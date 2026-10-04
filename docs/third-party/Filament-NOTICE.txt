@@ -1,0 +1,12 @@
+Filament PBR Neutral tone mapper
+Copyright (C) 2021 The Android Open Source Project
+
+Source: https://github.com/google/filament/blob/main/filament/src/ToneMapper.cpp
+Retrieved source SHA-256: 1e3212b67f2954721a4336c68fef1904204873835896e25c9ba77f9030aa42cd
+Retrieved: 2026-10-04
+
+Licensed under the Apache License, Version 2.0; see Apache-2.0.txt in this directory.
+The verification-only MaterialCalibrationShader and MaterialCalibrationGpuVerification
+adapt the PBRNeutralToneMapper formula to GLSL and a double-precision comparison.
+The formula's parameters are unchanged. These verification classes are not included
+in the distributed AstraEngine mod JAR.

@@ -159,6 +159,14 @@
       ]
     },
     {
+      "name": "NativeDepthOnly",
+      "type": "int",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
       "name": "DistantReady",
       "type": "int",
       "count": 1,
