@@ -18,50 +18,28 @@ geometry-lighting pipeline and analytic scene shapes are bypassed there. The
 explicit GLSL final-effect editor remains available. Environment overrides do
 not replace the Rocket sky.
 
-## Try it
+## Environment selection and light budgets
 
-In a creative test world, use the client commands:
+The client command `/astra-render` selects session-local presentation settings.
+The logical server retains ownership of time and stellar evolution.
 
-```text
-/astra-render environment planet
-/astra-render flashlight true
-/astra-render quality balanced
-/astra-render status
-```
+| Command | Effect |
+| --- | --- |
+| `/astra-render environment auto` | Selects the environment for the current world. The default Overworld uses the seasonal atmosphere and synchronized Sol event. |
+| `/astra-render environment planet` | Applies the planetary preview to the current world. World generation and player location are preserved. |
+| `/astra-render environment off` | Disables Astra environment composition and restores host Overworld sky, fog and lightmap handling. |
+| `/astra-render flashlight true` | Enables the camera-mounted 64-block soft cone. It resets on disconnect and requires ownership of opaque lighting. |
+| `/astra-render lighting false` | Disables local visual lighting. |
+| `/astra-render status` | Reports the active rendering configuration. |
 
-**F8** toggles the flashlight (rebindable in Controls), including in the automatic
-Overworld without selecting a preview profile. It has a 64-block soft cone, ignores
-menu key presses and resets on disconnect. Active Iris packs own opaque lighting,
-so the engine flashlight is unavailable with a pack active.
+Named resource environments can also be selected by identifier. In the
+planetary preview, world time determines sun direction for the sky, directional
+lighting and the ringed planet's shadow. The occupied-system evolution counter
+advances independently. See [seasonal atmosphere](SEASONS.md),
+[solar evolution](SOLAR_SKY.md) and [shader-pack ownership](COMPATIBILITY.md).
 
-Walk into an enclosed, unlit space: the planetary profile darkens the view;
-the flashlight follows the camera and illuminates the visible wall/floor with a
-soft cone. `environment auto` restores automatic environment selection;
-`environment off` disables Astra sky/lighting/composition. In the normal Overworld,
-auto now uses the dedicated [solar sky](SOLAR_SKY.md): a [seasonal atmosphere](SEASONS.md), procedural clouds and Moon, a more visible
-Overworld Sun, and the shared server-authored Sol event.
-`environment off` restores vanilla Overworld sky/fog/lightmap behavior; it does
-not pause the server's solar cycle. Explicit named previews remain available.
-
-With server command permission, `/time set 6000`, `/time set 11800` and
-`/time set 18000` show noon, sunset and night. The same sun direction drives the
-sky, directional lighting and the ringed planet's shadow. These commands change
-Minecraft's world time, not the engine's occupied-system evolution counter.
-Planetary preview changes presentation of the current world; it does not generate
-a planet surface or move the player into a new world.
-
-Other session-local controls:
-
-```text
-/astra-render flashlight false
-/astra-render lighting false
-/astra-render bloom false
-/astra-render quality low
-/astra-render quality high
-/astra-render environment astraengine:space
-```
-
-The quality budgets include the built-in sun and flashlight:
+`/astra-render quality` selects the per-frame budget. The sun and flashlight
+count toward the selected-light limit.
 
 | Quality | Selected lights per frame | Contact-shadow samples per light |
 | --- | ---: | ---: |
@@ -163,8 +141,7 @@ atmosphere and exposure continue to shade the non-emissive surface.
 
 These are defaults. Strength accepts 0..4, threshold 0.1..16, radius 0..1, exposure
 0.1..4. `/astra-render bloom false` disables glow while keeping the same HDR scene
-and exposure, for a direct comparison. `/astra-flight exposure` and the map's
-Exposure button update this same value. Controls are session-local.
+and exposure. `/astra-flight exposure` updates the same session-local value.
 
 Without an active Iris pack, the celestial pass finishes before opaque terrain
 and the HUD, so foreground blocks normally occlude its glow and HUD text does

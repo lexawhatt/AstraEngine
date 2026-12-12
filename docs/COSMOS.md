@@ -1,138 +1,59 @@
-# Cosmos, map, and Rocket mode
+# Virtual flight and navigation
 
-AstraEngine renders astronomical bodies with shaders around a virtual camera.
-In space, the player occupies the small empty `astraengine:flight` world,
-while the virtual camera's position within a system is stored separately in meters.
-On a canonical planetary surface, inspection instead moves the real player through
-owned blocks until crossing the100000m space boundary. The initial system is our Sun, eight planets, and 21 major moons, with
-physical radii and orbits at 1:1 scale. Other systems are reproduced from a seed and sector
-coordinates.
+The logical server stores a flight pose in double-precision meters relative to
+the current system. While in space, the physical player occupies the bounded
+`astraengine:flight` dimension. On a canonical planetary surface, inspection moves
+the real player through persistent blocks. Sol contains the Sun, eight planets
+and 21 major moons at physical scale. The procedural catalog derives system
+definitions from the universe seed and sector coordinates.
 
-## First flight
+## Session transitions
 
-1. In a loaded world, press **R**. On a bound planetary surface this enables
-   inspection at the current geographic position; fly upward to100km to enter
-   space. In an ordinary unbound world it prepares the empty flight stage and
-   begins near Earth on the first visit.
-2. Use the mouse to look around without a pitch limit, and **Q / E** to roll.
-   **WASD** and **Space / Shift** move along the camera's local axes; **B** stops.
-   The mouse wheel adjusts the selected speed.
-3. Press **M**, select `Saturn` in the current-system list, and click
-   **Approach body**. The camera aims at Saturn and flies smoothly to a viewing
-   distance that shows its rings; the planet's physical size stays unchanged.
-4. Open **Known systems**. Nearby systems are charted immediately, but unvisited
-   destinations have fast travel disabled. Select one and **Aim at system**, use
-   `/astra-flight speed interstellar`, then hold **W** to fly there manually.
-   Entry records the visit, reveals its neighbors, and unlocks **Jump to system**.
-5. On a planetary surface, **R** leaves inspection at the reached location.
-   In space, **R** or **Leave Rocket mode** recovers to the saved real departure.
-
-For a direct inspection shortcut, open the map on a bound planetary surface and
-choose **To orbit**, or run `/astra-flight orbit`. The server prepares the flight
-stage and places the view at 150 km above the same geographic location. Selected
-speed is retained; **B** cancels preparation and **R** in space returns to the real
-departure point. This is an explicit shortcut, separate from manual ascent through
-the 100 km boundary. An unavailable or vetoed destination leaves the player on the surface.
-
-These controls are available to ordinary players on an AstraEngine server.
-**Approach body** selects an observation point in space. Supported solid planets
-and moons use [persistent geographic surfaces](PLANET_SURFACES.md); enter them by
-flying through their100km boundary at the desired location. Gas giants and stars
-retain a protective flight envelope. Ordinary old worlds retain their saved
-[legacy inspection patches](SURFACE_TRAVEL.md).
-
-## Controls
-
-| Action | Default |
+| Operation | Server behavior |
 | --- | --- |
-| Enter / leave Rocket mode | R |
-| Open map | M |
-| Camera controls / return to view | K |
-| Hide flight instruments | F1 |
-| Close map | M / Escape / Close |
-| Refresh the current visited system's neighborhood | C |
-| Yaw / pitch | Mouse |
-| Move forward / sideways relative to camera | W, S / A, D |
-| Move up / down | Space / Shift |
-| Roll | Q / E |
-| Stop / cancel approach | Hold B |
-| Multiply / divide speed by 1.5 | Wheel or + / - during flight |
-| Pan either map | Hold middle mouse and drag inside the chart |
-| Map zoom | Wheel over the chart, anchored to the cursor |
-| Focus selected body/system | F while the map is open |
-| Reset current chart framing | Home while the map is open |
+| Enter inspection on a bound surface | Retains the current geographic position. Ascent through 100 km radial altitude prepares the transfer to space. |
+| Enter flight from an unbound world | Records the departure and prepares the staging dimension. The first flight begins near Earth. |
+| Request orbit from a bound surface | Prepares a pose 150 km above the same geographic location and retains selected speed. Braking cancels preparation. A veto leaves the player on the surface. |
+| Leave inspection | On the surface, retains the reached location. In space, recovers to the saved physical departure. |
 
-Flight keys can be remapped in Minecraft's control settings. Map F/Home shortcuts are screen-local;
-typing in Search retains those keys as text and cursor input. Flight uses first-person
-view and restores the previous camera mode on exit. This is currently an
-inspection free camera: rotation crosses the poles, roll is controlled manually,
-and movement follows all three rotated camera axes. Q/E do not drop items or
-open the inventory during flight.
+Flight and orbit requests are available to ordinary players. Manual descent
+enters [supported solid surfaces](PLANET_SURFACES.md) at their physical boundary.
+Stars and gas giants use a protective flight envelope. Older bounded landing
+patches have a [separate travel contract](SURFACE_TRAVEL.md).
 
-If another mod also binds M (for example Xaero's World Map), assign Astra's map
-an unused key in Controls. Astra does not replace another mod's binding. During
-flight, **K > Map** also opens the chart without the shared map shortcut.
+## Manual flight
 
-In manual flight, releasing movement keys or pressing B immediately sets server
-velocity to zero. Opening a screen or losing focus sends a stop request. Camera
-rotation is smoothed using frame time; movement has no inertial drift. An inertial
-ship mode remains future work. Gravity, fuel, and relativistic dynamics are not
-modeled.
+The client uses a first-person camera and restores the previous camera mode on
+exit. Translation follows all three rotated local axes. Rotation crosses the
+poles and supports manual roll. Releasing movement, braking, opening a screen
+or losing focus requests a stop. The server sets manual velocity to zero on
+stop. Frame-time smoothing applies to camera rotation.
 
-Initial speed is **100 m/s**. One wheel step multiplies or divides it by **1.5**;
-the supported range is **1 m/s to 10000 light-years/s**. The HUD shows actual and selected
-speed. Fractional wheel input accumulates; long bursts apply at most one step
-per four client ticks. Map approach provides a convenient way to reach objects
-across interplanetary distances.
+Manual speed starts at 100 m/s and ranges from 1 m/s to 10,000 light-years/s.
+A wheel step scales the selected speed by a factor of 1.5. Fractional input
+accumulates, with at most one step applied per four client ticks during a burst.
 
-**Approach body** frames ordinary unringed planets and moons at two physical radii
-from their center (one radius above the surface), subject to a minimum observation
-distance. For a supported solid surface, approach and explicit travel arrive at least
-1 km outside its physical entry envelope, including the player eye height; a tiny moon
-therefore does not place the camera inside its 100 km boundary. Earth therefore occupies about 60 degrees of the view. Stars, rings,
-black holes, supernova remnants and pulsars retain their separate viewing clearances.
-This changes camera framing, not canonical body size or orbit scale.
+For an unringed planet or moon, approach targets two physical radii from the
+center, subject to minimum clearance. For supported solid bodies the target is
+at least 1 km outside the entry envelope after accounting for player eye height.
+Stars, rings, black holes, supernova remnants and pulsars have distinct viewing
+clearances. Physical radii and orbital elements are preserved.
 
-The virtual flight envelope extends **one million light-years** from the current
-system origin. The physical player stays in the same small void. Swept movement
-checks stop the camera before a body even at high
-speed. For supported solid bodies, the surface boundary is100km above the reference
-radius and requires a prepared real destination. Approach planning captures this same
-per-body clearance and checks actual advancement against it; leaving Earth at 100 km
-does not require climbing to an unrelated larger approach envelope. Other bodies retain the protection
-radius `1.03 * body radius + 10 km`; it is a navigation clearance.
+The manual flight envelope extends one million light-years from the current
+system origin. Swept movement tests the entire segment against body clearances.
+For supported solid bodies the boundary is 100 km above the reference radius.
+Crossing requires a prepared real destination. Approach planning uses the same
+per-body clearance. Other bodies use a protection radius of
+`1.03 * body radius + 10 km`.
 
-Client commands provide the main actions and precise settings:
-
-```text
-/astra-flight
-/astra-flight map
-/astra-flight orbit
-/astra-flight atlas
-/astra-flight scan
-/astra-flight speed local
-/astra-flight speed interstellar
-/astra-flight speed galactic
-/astra-flight speed 1000000
-/astra-flight galaxy aim
-/astra-flight smoothness 0.72
-/astra-flight exposure 1.0
-/astra-render quality balanced
-```
-
-`smoothness` accepts `0..0.95`: zero gives direct camera response, while higher
-values increase smoothing. `exposure` accepts `0.1..4`. The map's Camera button
-or **K** opens non-pausing controls for smoothing, Auto / Manual exposure, bloom,
-the reticle and object information. Exposure buttons adjust half stops and Reset
-returns the multiplier to 1. The EV readout is `log2(multiplier)`; in Auto it is
-compensation, not a readback of the GPU's adapting exposure. Switching to Manual
-uses that multiplier directly; it does not lock the last automatic value.
-These settings belong to the client session and do not change celestial parameters.
-`/astra-render environment` selects ordinary Astra environments; Rocket mode uses
-a separate astronomical sky. Exposure is shared with `/astra-render exposure`;
-the camera panel and flight command change the same value. Both exposure modes
-use the existing HDR celestial scene before display mapping. This does not add
-HDR-monitor output or turn Minecraft's separate opaque LDR lighting into HDR.
+The client exposes inspection, chart, orbit and scan requests through
+`/astra-flight`. The `speed` argument accepts a numeric value in meters per
+second or a preset. The `smoothness` range is `0..0.95`, where zero gives
+direct response. Exposure accepts a multiplier in `0.1..4`, shared with
+`/astra-render exposure`. In automatic mode its base-two logarithm is exposure
+compensation in stops. Manual mode applies the multiplier directly. Exposure,
+bloom and camera smoothing belong to the client session.
+See [celestial HDR and bloom](RENDERING.md#celestial-hdr-and-bloom).
 
 Speed presets are `local` = 10 AU/s, `interstellar` = 1 light-year/s, and
 `galactic` = 10000 light-years/s. A numeric value is meters per second. They are
@@ -162,29 +83,15 @@ The following discovery requirements describe the default policy. Operators may
 override them with `astraFreeNavigation`; `astraTravelSeconds` fixes approach/jump
 duration in game seconds. See [navigation rules and the consumer map API](NAVIGATION_API.md).
 
-**Current system** shows bodies and orbits from above in the XZ plane. A cross
-marks the camera position. Select a body through its marker or the list; the list
-and zoom are useful for tightly grouped inner planets. **Track selected body**
-adds a target marker to the flight HUD. It appears while the target is in view
-and shows distance to the body's center. **Approach body** starts automatic flight
-to an observation point. Large symbolic map markers do not enlarge bodies in the
-flight scene.
+The current-system chart projects bodies and parent-relative satellite orbits
+onto the system XZ plane. Tracking reports distance to the selected body's
+center. Selecting, tracking, framing and aiming change client presentation.
+An approach is a separate server navigation request.
 
-The list includes moons and is paginated. Select **Moon**, then press **F** to
-frame the Earth-Moon pair, or focus **Jupiter** to see its four major moons.
-Satellite orbit paths follow their moving parent. Panning and zooming change only
-the view; they do not move the pilot or discover destinations. Each tab keeps its
-framing through selection, pagination and window resizing. **Home** resets the
-active chart; closing the screen or changing systems starts a fresh view.
-
-**Known systems** contains this player's charted systems, sorted
-by distance from the current system. Scanning discovers the current sector and
-all adjacent sectors around the current visited system, including diagonals:
-at most 27 positions per neighborhood. A new pilot knows Sol and its neighbors;
-only Sol starts visited. Repeated refreshes neither duplicate entries nor record
-visits. Gray markers denote unvisited systems; the selected entry explains whether
-fast travel is unlocked. **Aim at system** turns the view toward it without moving
-the camera. Hold the movement keys to make the actual trip.
+A new pilot has visited Sol and has chart entries for its neighbors. A scan
+covers the current visited system's sector and its adjacent sectors, including
+diagonals, for at most 27 sector positions. Repeated scans preserve existing
+entries and visit state.
 
 The server checks the whole manual movement segment for entry into a charted
 system, so a high-speed step cannot skip the arrival sphere. Its radius is
@@ -192,57 +99,32 @@ system, so a high-speed step cannot skip the arrival sphere. Its radius is
 Entry requires an outside-to-inside crossing. A custom system whose region
 already contains the observer requires leaving and reentering; overlapping
 regions do not repeatedly transfer the observer.
-At entry, the same reached position is expressed relative to the destination;
-heading is retained, motion stops, and selected speed is capped at **10 AU/s**.
-There is no teleport to the star's observation point. The visit unlocks fast
-travel and reveals that system's neighborhood. Local **Approach body** can then
-take the camera to a closer observation point. Individual planetary discovery
-is not implemented. **Cosmic atlas** lists public galaxies and regions; **Chart
-and aim** reveals their destination systems without granting visits. Their
-subsequent neighborhood queries use the new galaxy-relative population.
+On entry the server expresses the reached position relative to the destination,
+preserves heading, stops motion and caps the selected speed at 10 AU/s. The
+visit unlocks fast travel and reveals the destination's neighborhood. Discovery
+is per system. Nearby-sector scans cover generated systems. Custom definitions
+require a [consumer discovery grant](CELESTIAL_API.md). Public atlas anchors
+use a separate [chart request](UNIVERSE.md).
 
-Consumer mods can [create custom systems](CELESTIAL_API.md) with persistent
-planet, star, and black-hole definitions. These appear after the consumer grants
-discovery to the player; nearby-sector scanning does not reveal custom content.
-That API grants visibility, not a visit or permission to skip the first manual trip.
-The same map and flight controls work for both custom and generated systems.
+## Approach and transit
 
-**Approach body** smoothly turns the camera toward the selected body, follows a
-virtual route, and decelerates near the observation point. After the stationary
-aiming interval, position changes throughout the travel phase; there is no final
-teleport. The last part slows down to
-make the approach visible at astronomical scale. Duration depends on distance
-and the safe route, rather than the selected manual speed. The HUD shows remaining
-simulation seconds. The initial aiming interval lasts 40 server ticks. Routes
-are bounded to 72,000 ticks (one hour at 20 TPS); longer or obstructed routes
-can be refused. Camera roll follows the route continuously, including passage
-through a pole, rather than resetting to a world-up orientation at arrival.
+A local approach begins with 40 server ticks of aiming. The server then advances
+the virtual pose along a checked route and decelerates near the observation
+point. Roll stays continuous through the poles. Distance and route geometry
+determine the default duration independently of manual speed. Routes that exceed
+72,000 ticks or lack a safe path can be refused. An obstruction encountered
+during travel stops the route at a safe pose.
 
-Automatic guidance owns aiming and movement during approach. **B** cancels at
-the current safe position and restores manual control; **R** leaves Rocket mode.
-Opening the map does not cancel approach; its **Cancel approach** button stops
-the route explicitly. Mouse and Q/E control return after
-completion or cancellation. The planner checks bodies along the route; if it
-cannot find a safe route, the request is rejected. A new obstruction during
-flight stops the route without teleporting through the body. This is not a
-surface landing.
+Guidance owns aiming and translation until completion or cancellation. Canceling
+preserves the reached position and restores manual control. Opening the map
+leaves the route active. Leaving flight follows the session recovery contract.
 
-By default, **Jump to system** is available only after that player has visited its arrival
-region in manual flight. The server rejects unvisited destinations even if a
-client forges the request. Returning to the current system origin is allowed
-after flying outside its arrival region. Fast travel retains a separate void
-transit lasting **80 server ticks**, or four
-seconds at 20 TPS; `astraTravelSeconds` can override that duration. The system and
-observation point change at the end. During
-approach or interstellar transit, navigation requests cannot start a second route.
-Transit has no radial lines or animated ribbons.
-
-Discoveries are personal: at most **256 systems per player** and **4096 player
-records** in the world catalog. Once the list is full, scans do not evict prior
-discoveries. The map also provides access to distant discovered systems; filtering
-to nearby systems only is not implemented. Both charts support panning. Zoom ranges
-from `0.25..1000000`. A button can reduce Minecraft's GUI scale when the interface
-is too small to fit the controls.
+Under the default policy the server rejects fast travel to unvisited systems.
+A pilot outside the current system's arrival region can request a return to
+its origin. Interstellar transit lasts 80 server ticks by default. The system
+and observation point change at completion. Each session admits one route at
+a time. A chart holds up to 256 systems per player, with at most 4096 player
+records per world catalog. Full charts preserve prior discoveries.
 
 ## Physical scale and visibility
 
@@ -363,7 +245,7 @@ are evaluated before that branch. Terrain intersections, clouds, atmospheric
 transport and material quality keep their existing budgets. Ground views,
 other bodies and lensing retain the ordinary path.
 
-## Viewing the Milky Way from outside
+## Galactic reference frame
 
 The sky uses the observer's galactic position and one stable galaxy seed, so
 changing the current system does not choose a different galaxy background.
@@ -377,12 +259,8 @@ and [JPL's galactic-center description](https://www.jpl.nasa.gov/news/stars-gath
 Its particular spiral arms, dust, colors and coordinate orientation are authored
 procedural content, not an observational reconstruction or a stellar census.
 
-To inspect the external view in Rocket mode, run `/astra-flight galaxy aim`,
-then `/astra-flight speed galactic`. This selects the nearest galaxy center.
-Hold **Space** for several seconds to rise
-away from the disk, stop with **B**, and run `/astra-flight galaxy aim` again.
-The command only aims at the center. It never moves the player or marks any
-system visited. A visited system's fast jump can bring the observer back.
+`/astra-flight galaxy aim` changes the heading toward the nearest galaxy center.
+Position, chart entries and visits are preserved.
 
 ## State ownership and persistence
 

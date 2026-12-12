@@ -1,0 +1,74 @@
+# Verification
+
+AstraEngine has model tests, dedicated-server GameTests and a phased native
+client fixture. The integration fixtures use the verification source set under
+`src/verification/`. Commands below run from the repository root.
+
+## Model and server
+
+```sh
+./gradlew test
+./gradlew runVerifyServer -PverifyServerDirectory=Workflow/verification/server-01
+```
+
+Use a fresh server directory. The Gradle task rejects an existing world and
+requires a completed, nonempty GameTest report. Coverage includes serialization,
+payload validation and transfer recovery. Minecraft 1.21.1's GameTestServer
+omits datapack dimensions during world creation. The client fixture exercises
+travel across real dimensions and persistence of placed blocks.
+
+## Native client
+
+Use a fresh directory for each independent scenario. Run related phases in the
+listed order with the same directory so later launches reopen the original
+save. For example, the connected planetary journey requires two launches.
+
+```sh
+./gradlew runVerifyClient -PverifyDirectory=Workflow/verification/journey-01 -PverifyPhase=earth-journey-create
+./gradlew runVerifyClient -PverifyDirectory=Workflow/verification/journey-01 -PverifyPhase=earth-journey-restart
+```
+
+The first phase crosses an Earth seam, ascends to space, reaches the Moon,
+places a block and returns to the original Earth build. Restart checks the
+saved edits and returned pose. The task requires a fresh completion marker for
+the selected phase. Screenshots are written under the fixture's `evidence/`
+directory when the scenario captures them.
+
+| Subsystem | Phase or ordered sequence | Coverage |
+| --- | --- | --- |
+| Fixed persistent worlds | `create`, `restart`, `interrupt`, `recover` | Evolution, isolation, modified blocks and interrupted transit |
+| Planetary topology | `earth-crossings` | Walking across faces, poles and altitude bands |
+| Surface entry | `earth-space-boundaries`, `earth-space-rotating`, `earth-space-pack` (independent) | Free crossing, rotation and active-pack composition respectively |
+| Earth block operations | `earth-interactions`, `earth-interactions-restart` | Real neighboring blocks and persistence |
+| Solid bodies | `solid-planets-create`, `solid-planets-restart` | Independent Moon and Europa terrain and inventories |
+| Collision | `earth-platform-collision` | Platform collision below an altitude seam during inspection and ordinary gravity |
+| Local lighting | `lighting` | Profile rejection, light budgets, reload, resize and graphics-mode changes |
+| Scene authoring | `editor`, `editor-restart` | Draft editing, GLSL compilation and saved presets |
+| Flight session | `cosmos`, `cosmos-restart` | Scale, discovery, saved navigation and recovery |
+| Body approach | `approach` | Camera alignment, cancellation and return to manual control |
+| Celestial API | `celestial-api`, `celestial-api-restart` | Public creation, private discovery and retained definitions |
+| Galactic navigation | `galactic`, `galactic-restart` | Swept manual arrival, fast-travel authorization and exact saved pose |
+| Atlas | `atlas`, `atlas-restart` | Public chart requests, first visits, region interiors and persistence |
+| Celestial rendering | `celestial` | Lensing, disk orientation, overlapping bodies, reload and resize |
+| Satellites and evolution | `celestial-polish` | Moon approach, satellite framing and controlled solar samples |
+| Pulsars | `pulsar-create`, `pulsar-restart` | Manual entry from a staged nearby position and saved return |
+| Lunar and pulsar visuals | `lunar-pulsar` | Controlled lunar phases, beam angles and bloom comparisons |
+| Solar event | `solar`, `solar-restart` | Overworld rendering and persistent evolution |
+| Ship rendering | `ship-visual` | Consumer geometry, preview picking, depth and reload |
+| Camera | `camera`, `camera-restart` | Free-camera and HDR behavior |
+| Solar audio | `audio` | Playback requests, single impact and voice cleanup |
+| Iris | `render-compat` | Active-pack ownership, toggles, shadow isolation and preview depth |
+| Earth rendering | `earth-core-occlusion`, `earth-relief-cost` (independent) | Coverage at the limb and controlled GPU timing comparisons |
+
+Select `-PverifyGraphics=fabulous` for a Fabulous run or
+`-PverifyHeap=12G` to override the default 4 GiB fixture heap. Pack-dependent
+phases require the optional mods and pack in their own test profile. Follow the
+[compatibility setup](COMPATIBILITY.md#reproduce-the-native-scenario).
+
+## Interpretation
+
+Functional travel scenarios establish state, collision and recovery behavior.
+They do not measure frame-time percentiles or checkpoint latency. The Earth
+occlusion timing comparison disables clouds. For performance comparisons,
+record the scenario, world, source revision, heap, graphics settings, mod set,
+hardware and sample distribution alongside the result.

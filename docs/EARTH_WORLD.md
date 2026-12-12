@@ -6,14 +6,11 @@ saved terrain versions retain their generators. Create a new Astra Earth world
 for the continental geographic integration; replacing coordinate labels does not
 convert an older vanilla world.
 
-On a bound planet, **R** enables free inspection at the player's actual position.
-It stays in the real block world below the space boundary. Move with the usual
-flight controls; **R** again leaves inspection at the reached location. Crossing
-100,000 meters of radial feet altitude enters space. Flying inward through that
-same physical shell prepares and enters the corresponding geographic chart;
-there is no mandatory landing animation or automatic descent to the ground.
-**L** explains this free crossing on canonical planets. Vehicle propulsion and
-autolanding remain consumer responsibilities.
+On a bound planet, inspection moves the real player from the current position.
+Leaving inspection retains the reached location. Crossing 100,000 meters of
+radial altitude, measured at the player's feet, prepares a transfer to space.
+Crossing the same shell inward prepares the corresponding geographic chart.
+Vehicle propulsion and automatic descent belong to the consumer.
 
 The server prepares actual neighboring chunks and the client acknowledges their
 bounded block/light/biome view before a host handoff. Only that prepared transfer
@@ -26,8 +23,8 @@ entirely empty swept sections permit vertical movement up to 51,200 m/s; nonempt
 terrain retains 2,560 m/s movement with small collision steps. Horizontal streaming
 and prepared seam crossings remain bounded. The selected speed is retained across
 these local constraints. Space has its separate astronomical speed range.
-The map's **To orbit** button prepares an explicit 150 km shortcut above the current
-geographic location, with **B** cancellation and **R** recovery to its real source.
+`/astra-flight orbit` prepares a pose 150 km above the current geographic
+location. Braking cancels preparation. Leaving flight recovers to the real source.
 Legacy local patches retain their separate guided route.
 
 The bound Earth uses the Overworld's saved calendar for Sol orbital motion and

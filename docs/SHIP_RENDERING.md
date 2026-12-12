@@ -109,4 +109,4 @@ establish shader-pack support.
 Pure tests exercise bounds, immutable inputs, quaternion poses and collection limits. The
 verification-only `ship-visual` consumer covers native preview/picking, world depth, resource
 reload, resizing and the actual free-camera flight flow. It is excluded from the shipped JAR.
-See [README verification commands](../README.md#verification).
+See [native fixture phases](VERIFICATION.md#native-client).

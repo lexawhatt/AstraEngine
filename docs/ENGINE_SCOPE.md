@@ -1,105 +1,49 @@
-# AstraEngine scope
+# Engine scope
 
-AstraEngine provides the cosmos, its rendering, and the server foundation that
-makes it persistent and interactive. Rendering presents synchronized state;
-the server owns the player's virtual position, discoveries, and stellar evolution.
-Its domain includes celestial and planetary space. Minecraft provides the game
-loop, registries, block/entity lifecycle and saved block storage; Astra maps
-planetary addresses onto that persistent storage. Client render resources are
-derived from server snapshots and geography, never the owner of saved world state.
-These responsibilities ship as one NeoForge mod. They do not require another
-application framework or a generic replacement for Minecraft's world lifecycle.
+AstraEngine provides celestial simulation, navigation, persistent planetary
+geography and client rendering as one NeoForge mod. Minecraft supplies the
+game loop, registries, dimension lifecycle and block storage.
 
-| Responsibility | AstraEngine | Consumer mod, such as SolarTech |
+## Ownership
+
+| Domain | AstraEngine | Consumer mod |
 | --- | --- | --- |
-| Systems and bodies | Identity, seeds, parameters, and generation | Which systems a gameplay scenario needs |
-| Evolution | Celestial state, depletion, stages, and events | Machines that affect bodies, rewards, and balance |
-| Visual scene | Celestial bodies, lighting, shaders, lensing, effects, and sound | Custom visual objects and scene content |
-| Planetary sky | Orbital/rotation geometry, seasons, atmosphere and visual sky lighting | Biome/crop/snow rules and gameplay responses to seasons |
-| Navigation | Virtual position, aiming, routes, safe stopping, and transitions | Travel availability and cost; possible ship and fuel rules |
-| Planetary space | Geographic coordinates, versioned terrain, canonical block ownership, storage charts and surface/space transitions | Resource distribution extensions and gameplay responses to terrain or atmosphere |
-| Worlds and persistence | Permanent identity, world bindings, and recovery after leaving | Station content, machines, inventories, and structures |
-| Ship presentation | Render consumer-supplied visual geometry, transforms and motion through an engine API | Part catalog, assembly/editor UI, engineering statistics, resources, crafting and progression |
-| Tools | Free camera, exploration map, scene editor, and GLSL editor | Gameplay UI and progression for the consumer mod |
+| Celestial systems | Identity, seeds, body parameters, generation, evolution and events | Authored systems and gameplay responses to events |
+| Navigation | Virtual position, discovery, visits, routes, safe stopping and recovery | Travel costs, fuel and progression |
+| Planetary worlds | Geographic coordinates, versioned terrain, canonical block addresses and storage allocation | Resource extensions, machines and structures |
+| Sky and lighting | Rotation, seasonal geometry, atmosphere, visual lighting and solar sonification | Crop, biome and other seasonal gameplay rules |
+| Ships | Rendering of submitted geometry, transforms and motion | Part catalog, assembly, construction saves, propulsion and engineering calculations |
 
-Smooth planetary approach belongs to the engine: it turns object selection into
-camera movement. Approaching a body does not require a SolarTech engine block,
-recipe, or fuel. Gameplay ship rules need a separate contract that is still to be
-defined. The current Rocket mode is a free camera for exploring and inspecting
-the cosmos.
+The logical server owns discoveries, virtual positions and evolution. The client
+renders snapshots and owns its GPU resources. The default Overworld sky reads
+Minecraft's saved time. Its light correction preserves local block emission.
+See [server APIs](API.md), [seasonal sky](SEASONS.md) and [rendering](RENDERING.md).
 
-Chart visibility and a recorded visit are separate engine states. Under the default policy, first manual
-arrival unlocks fast travel and reveals neighboring systems; consumers can reveal
-custom content through the API but cannot use discovery to grant a visit. Manual
-flight crosses system boundaries while the real player stays in the void.
-A recorded visit is an authoritative exploration fact. The rule that a visit
-permits fast travel is the built-in navigation policy, not a definition of fuel,
-research or progression. The current API exposes operator overrides and client
-map replacement; it does not yet provide an arbitrary consumer server-policy hook.
+## World and navigation lifecycle
 
-Operator [navigation rules](NAVIGATION_API.md) may explicitly permit a first jump
-without prior discovery/visits and set its duration. Consumer maps use a client
-replacement event and immutable request handle; server authority is preserved.
+Creating a celestial descriptor stores its identity and parameters. A supported
+solid body acquires surface storage on demand, subject to the per-save chart
+limit. Existing worlds retain their saved generator versions. The fixed
+`alpha` and `beta` worlds have a separate extraction and evolution contract.
+See [celestial creation](CELESTIAL_API.md), [planetary storage](PLANET_SURFACES.md)
+and [legacy patches](SURFACE_TRAVEL.md).
 
-Procedural system/body descriptors and spatial galactic environments are
-implemented. The versioned [cosmic atlas](UNIVERSE.md) supplies nine galaxies and named
-nebula, cluster, remnant and nucleus regions with navigable anchors;
-the shader background is not a complete navigable census of astronomical objects.
+In space the player occupies a bounded staging dimension. The server updates
+the virtual flight pose and prepares the real destination for surface entry.
+Under the default navigation policy, manual first arrival records a visit,
+reveals neighboring systems and unlocks fast travel. A consumer can grant
+private discovery. Operators can override the first-visit requirement and travel
+duration. A replacement client map submits requests to the same server checks.
+See [flight](COSMOS.md) and [navigation policy](NAVIGATION_API.md).
 
-The player physically occupies a bounded void world. Interplanetary movement
-changes virtual coordinates and the celestial view. Landing, walking on a surface,
-and building require a real block world and a dedicated arrival process. Smooth
-approach alone does not create a planet surface.
+## Consumer boundary
 
-Persistent building worlds include `alpha`, `beta`, and the earlier bounded
-[Moon/Earth surface patches](SURFACE_TRAVEL.md). The canonical
-[Astra Earth](EARTH_WORLD.md) and supported [solid planets and moons](PLANET_SURFACES.md)
-use versioned geographic profiles and persistent face/band storage. The server
-allocates required charts on demand within the documented per-save bound; it does
-not preallocate complete planets or give gas giants an invented solid surface.
-The legacy patches remain separate compatibility paths.
+SolarTech is a planned consumer. Its construction model, mass, thrust, fuel and
+energy calculations belong to that project. AstraEngine accepts immutable ship
+visuals through its [rendering API](SHIP_RENDERING.md). Legacy construction
+identifiers preserve opaque records across load and save. See
+[legacy save compatibility](ROCKET_EDITOR.md).
 
-The evolution model and controlled solar cycle exist. Production consumer energy
-economics remain outside this engine; extended celestial evolution such as Hawking
-losses and the proposed white-hole finale is unfinished. These are intended
-responsibilities, not claims that every subsystem is complete.
-
-The public celestial API creates saved planets, stars, black holes, and systems,
-and grants private discovery. They use the existing map, navigation, and rendering.
-See the [creation guide](CELESTIAL_API.md) for examples and limits. Creating a
-descriptor does not itself allocate a block world; supported solid
-surface storage is prepared on demand through the separate planetary transition
-path. Creation does not bind custom bodies to extraction or stellar evolution.
-
-The responsibility boundary is broader than the available public API. Supported
-calls for the current slice are documented in [API.md](API.md); internal navigation
-classes and network packets are not a stable SolarTech API. Consumer integration
-must first define permissions, movement limits, and result handling.
-
-See [cosmos controls and scale](COSMOS.md) and [rendering](RENDERING.md).
-
-
-## Accepted Rocket Editor extraction
-
-The Rocket Editor belongs to SolarTech. SolarTech owns its complete construction
-workflow, part catalog and parameters, assembly persistence, crafting, and
-mass/thrust/TWR/delta-v/energy calculations. AstraEngine retains ship visualization:
-it consumes a prepared visual configuration with geometry and transforms/motion.
-The renderer must not interpret propulsion types, fuel economics or engineering
-statistics. The existing astronomical free camera remains an engine tool.
-
-The construction implementation is now removed from AstraEngine. No SolarTech
-project or gameplay replacement is created here. The renderer accepts immutable
-[visual values](SHIP_RENDERING.md); the engine does not supply a catalog, editor,
-engineering calculator, deployment service or constructor network protocol.
-
-Legacy editor blocks/items and assembly entity IDs remain registered solely as
-[inert save archives](ROCKET_EDITOR.md). They retain opaque stored data and have
-no construction UI, gameplay ticking or rendering of old assemblies. Preserving
-these IDs prevents existing data from disappearing during load/save. Actual
-transfer into a future consumer remains a separate migration.
-
-[Seasonal sky](SEASONS.md) uses Minecraft's saved time with a 365-day year and
-20-minute mean solar days. Its current world adapter targets the default Overworld;
-the pure ephemeris/profile API is reusable. Seasonal presentation does not override
-Minecraft's sleep eligibility, spawning or authoritative block-light rules.
+The provisional [public API](API.md) identifies the supported entry points.
+Server implementation classes and payload formats are internal. Custom celestial
+creation does not bind bodies to the diagnostic extraction ledger.

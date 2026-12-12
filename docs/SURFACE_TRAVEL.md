@@ -1,38 +1,24 @@
-# Planetary surface travel
+# Legacy planetary surface travel
 
-The [Astra Earth preset](EARTH_WORLD.md) binds its Overworld and planetary charts
-to the orbital Earth. **R** enables free inspection at the actual player position;
-flying through 100,000 m altitude enters space, and crossing inward at a chosen
-location enters its prepared real chart. **L** explains this free-entry behavior;
-it does not start an automatic descent. The same boundary applies to other
-[supported solid planets and moons](PLANET_SURFACES.md), including the whole Moon.
-AstraEngine owns preparation and geographic continuity; consumer mods own vehicle
-propulsion and autolanding. See [current controls](COSMOS.md) and
-[geographic model and API](SURFACE_MODEL.md).
+In the [Astra Earth preset](EARTH_WORLD.md), Earth binds to the Overworld and
+its geographic charts. Supported solid planets and moons use free entry across
+the 100 km altitude boundary. See [persistent surfaces](PLANET_SURFACES.md)
+and [surface coordinates](SURFACE_MODEL.md) for that path.
 
-The remaining sections describe the retained legacy patch implementation, not
-the whole-body flight path. Historical saves can contain two permanent, bounded surface patches: Sol Moon and Sol Earth.
-They use separate `astraengine:surface_moon` and `astraengine:surface_earth`
-worlds. Existing Overworld terrain is not replaced or bound to the orbital Earth.
-These older fixed patches remain bounded. New Moon entry uses its whole-body profile;
-the old Moon directory and any builds remain intact, and existing occupants can depart.
-The guided Earth patch remains available when the save has no Astra Earth binding.
+Older saves may contain bounded patches in `astraengine:surface_moon` and
+`astraengine:surface_earth`. These are persistent worlds. Existing occupants
+can depart the Moon patch and its builds remain intact. New lunar entry uses
+the whole-body profile. The guided Earth patch remains available in an
+ordinary save without an Astra Earth binding.
 
-## Controls
+## Legacy transfer requests
 
-1. For the retained Earth patch in an unbound ordinary save, enter free flight
-   with **R**, open **M**, select **Earth**, and use **Approach body**. This legacy
-   landing requires being within six body radii.
-2. Press **L**, or use `/astra-flight land earth`.
-   The server prepares a safe destination and guides the camera to its patch.
-3. Walk and build using normal Minecraft blocks. Press **R**, or use
-   `/astra-flight takeoff`, to depart from an unobstructed position above ground.
-4. **B** cancels a guided transfer. A canceled landing returns to its safe
-   body-fixed orbital source; a canceled departure returns to the ground source.
-   **R** during flight returns to the real location where that flight began.
-
-World generation, arrival and departure are engine facilities. There is no fuel,
-rocket-part catalog, construction economy or SolarTech dependency.
+| Operation | Preconditions and result |
+| --- | --- |
+| `/astra-flight land earth` | From flight within six Earth radii in an unbound save, prepares a safe destination and guides the camera to the patch. |
+| `/astra-flight takeoff` | From an unobstructed position above the patch ground, starts departure. |
+| Cancel guided transfer | Landing recovers to the safe body-fixed orbital source. Departure recovers to the ground source. |
+| Leave flight | Returns the player to the real departure location for that session. |
 
 ## Identity, coordinates and terrain
 

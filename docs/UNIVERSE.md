@@ -5,39 +5,23 @@ nine galaxies. Galaxy geometry and named regions are shared by navigation and
 the renderer. They are spatial objects with coordinates; flying through a region
 changes its apparent size and surroundings continuously.
 
-## Exploring
+## Atlas access and discovery
 
-Press **R** to enter Rocket mode, then **M -> Atlas**, or use
-`/astra-flight atlas`. The arrow controls above the chart select a galaxy; the
-chart projects its public regions onto the galaxy's local XZ plane. Search the
-right-hand list by name, identifier or region type, then select a row or chart
-marker. Middle-drag pans, the wheel zooms, **F** centers the selection and
-**Home** resets the view. These shortcuts do not intercept text entry.
-**Chart and aim** asks the server to add that public destination to your chart
-and turns the camera toward it after acknowledgement. **Jump to system** remains
-subject to the server's navigation policy and visit checks.
+The atlas projects public region anchors onto each galaxy's local XZ plane.
+Selecting a region affects the client view. A chart request asks the server
+to reveal the public destination to the requesting player. The client waits
+for acknowledgement before aiming. Private consumer systems require an
+explicit grant through the [celestial API](CELESTIAL_API.md).
 
-The translucent navigation panels support logical GUI sizes of 480x270 and up.
-Grid and label switches change only the chart presentation; **Camera** opens the
-existing flight and exposure controls. Filtering, selecting and centering do not
-change discovery or visits.
+Under the default policy, manual entry into a charted system records its first
+visit, reveals neighboring systems and permits subsequent fast travel. At the
+entry boundary the server stops motion and caps the selected speed for local
+inspection. The chart holds up to 256 systems per player. At capacity, existing
+destinations remain available and new entries are refused.
 
-Use `/astra-flight speed galactic` for a distant galaxy or galactic-center trip,
-then hold **W**. Charting never teleports the camera or grants a visit. The first
-manual arrival unlocks fast travel and reveals nearby systems. The camera stops
-and returns to a local inspection speed at the system boundary. **M -> Approach
-body** then provides a continuous close approach to the star or black hole.
-Previously visited destinations remain available in **Known systems**.
-
-For an external galaxy view, `/astra-flight galaxy aim` points at the nearest
-galaxy center. Select galactic speed and fly away from its disk, stop with **B**,
-then aim again. The command changes heading only. Inside nebulae and clusters,
-use lower speeds or the mouse wheel to inspect the spatial structure.
-
-The atlas is public, while custom systems created through the consumer API
-remain private until explicitly revealed. Selecting an atlas row does not
-modify either chart or visits. Charts retain the existing 256-system cap without
-eviction; already known destinations remain usable when the chart is full.
+`/astra-flight atlas` opens the catalog. `/astra-flight galaxy aim` selects a
+heading toward the nearest galaxy center and preserves the observer's position.
+See [flight and navigation](COSMOS.md) for speed presets and arrival bounds.
 
 ## Contents
 

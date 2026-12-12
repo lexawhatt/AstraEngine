@@ -26,6 +26,13 @@ consumer's inventory. Extraction is capped by the resource left. Immutable
 snapshots include the versioned descriptor, remaining resource, occupied ticks,
 burst timer/count, and a monotonic revision. Reading does not load system chunks.
 
+### Operator diagnostics
+
+The fixed worlds expose permission-level-2 commands. `/astra visit alpha` and
+`/astra visit beta` start travel. `/astra status` reads the current system.
+`/astra extract <amount>` requests whole resource units from its primary.
+`/astra leave` returns the player to the departure point of the current journey.
+
 ## Repeated operations and saving
 
 An operation UUID is scoped to one system's primary body. Keep it stable across
