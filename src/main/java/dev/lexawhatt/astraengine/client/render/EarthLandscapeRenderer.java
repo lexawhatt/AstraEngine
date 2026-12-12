@@ -23,6 +23,7 @@ import dev.lexawhatt.astraengine.surface.SolidPlanetPalette;
 import dev.lexawhatt.astraengine.client.surface.PlanetSkyState;
 import dev.lexawhatt.astraengine.surface.EarthSurfacePalette;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -36,6 +37,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -70,6 +72,8 @@ final class EarthLandscapeRenderer implements AutoCloseable {
     private boolean failed;
     private boolean targetFailed;
     private long draws;
+    // Radius <= 48m spans at most seven chunks per axis. Each row fits exactly in one float.
+    private final float[] coverageRows = new float[8];
 
     EarthLandscapeRenderer(EarthStateClient earth, SkyStateClient seasons, SolarStateClient solar, RenderOptions options,
                            AtmosphereVolumeRenderer atmosphere, CelestialExposure exposure) {
@@ -217,7 +221,7 @@ final class EarthLandscapeRenderer implements AutoCloseable {
             terrain.safeGetUniform("EyeAltitude").set((float) altitude);
             terrain.safeGetUniform("Flash").set(flash);
             terrain.safeGetUniform("AtmosphereDensity").set((float) atmosphereDensity);
-            terrain.safeGetUniform("NearCoverage").set(nearCoverage(game, camera));
+            bindNearCoverage(game, camera);
             // Keep the native clipping bound tied to actual host section visibility.
             terrain.safeGetUniform("HostFarPlane").set(Math.min(game.gameRenderer.getDepthFar(),
                     game.options.getEffectiveRenderDistance() * 64.0f));
@@ -239,29 +243,51 @@ final class EarthLandscapeRenderer implements AutoCloseable {
         draws++;
     }
 
-    private static float nearCoverage(Minecraft game, Vec3 camera) {
+    private void bindNearCoverage(Minecraft game, Vec3 camera) {
         int radius = Math.clamp((game.options.getEffectiveRenderDistance() - 3) * 16, 16, 48);
         int minX = Math.floorDiv((int) Math.floor(camera.x - radius), 16);
         int maxX = Math.floorDiv((int) Math.floor(camera.x + radius), 16);
         int minZ = Math.floorDiv((int) Math.floor(camera.z - radius), 16);
         int maxZ = Math.floorDiv((int) Math.floor(camera.z + radius), 16);
         var position = new BlockPos.MutableBlockPos();
-        // Keep the procedural fallback while streaming or compiling nearby terrain. These bounded
-        // read-only queries never request a chunk, and the host method also works with Sodium's renderer.
+        Arrays.fill(coverageRows, 0);
+        boolean anyReady = false;
         for (int z = minZ; z <= maxZ; z++) {
+            int row = 0;
             for (int x = minX; x <= maxX; x++) {
                 var chunk = game.level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                if (chunk == null) { return 0; }
-                for (int corner = 0; corner < 5; corner++) {
-                    int bx = x * 16 + (corner == 4 ? 8 : (corner & 1) * 15);
-                    int bz = z * 16 + (corner == 4 ? 8 : (corner >> 1) * 15);
-                    int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                    if (y < game.level.getMinBuildHeight()
-                            || !game.levelRenderer.isSectionCompiled(position.set(bx, y, bz))) { return 0; }
+                if (chunk != null && surfaceCompiled(game, chunk, x, z, position)) {
+                    row |= 1 << (x - minX);
                 }
             }
+            coverageRows[z - minZ] = row;
+            anyReady |= row != 0;
         }
-        return radius;
+        terrain.safeGetUniform("NearCoverage").set(anyReady ? (float) radius : 0f);
+        terrain.safeGetUniform("CoverageOffset").set((float) (camera.x - minX * 16), (float) (camera.z - minZ * 16));
+        terrain.safeGetUniform("CoverageRowsLow").set(coverageRows[0], coverageRows[1], coverageRows[2], coverageRows[3]);
+        terrain.safeGetUniform("CoverageRowsHigh").set(coverageRows[4], coverageRows[5], coverageRows[6], 0f);
+    }
+
+    private static boolean surfaceCompiled(Minecraft game, LevelChunk chunk,
+            int x, int z, BlockPos.MutableBlockPos position) {
+        for (int corner = 0; corner < 5; corner++) {
+            int bx = x * 16 + (corner == 4 ? 8 : (corner & 1) * 15);
+            int bz = z * 16 + (corner == 4 ? 8 : (corner >> 1) * 15);
+            // Only MOTION_BLOCKING is sent to the client. Resolve the underlying no-leaf surface locally.
+            int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            if (top < game.level.getMinBuildHeight()
+                    || !game.levelRenderer.isSectionCompiled(position.set(bx, top, bz))) { return false; }
+            int y = top;
+            int bottom = Math.max(game.level.getMinBuildHeight(), top - 63);
+            while (!Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque()
+                    .test(chunk.getBlockState(position.set(bx, y, bz)))) {
+                if (y == bottom) { return false; }
+                y--;
+            }
+            if ((y >> 4) != (top >> 4) && !game.levelRenderer.isSectionCompiled(position)) { return false; }
+        }
+        return true;
     }
 
     /** Keeps the host terrain's haze consistent with the continuing geographic view; fluid/status fog stays host-owned. */

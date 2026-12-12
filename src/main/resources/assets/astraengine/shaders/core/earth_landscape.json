@@ -132,6 +132,9 @@
         0
       ]
     },
+    { "name": "CoverageOffset", "type": "float", "count": 2, "values": [0, 0] },
+    { "name": "CoverageRowsLow", "type": "float", "count": 4, "values": [0, 0, 0, 0] },
+    { "name": "CoverageRowsHigh", "type": "float", "count": 4, "values": [0, 0, 0, 0] },
     {
       "name": "HostFarPlane",
       "type": "float",

@@ -20,15 +20,22 @@ import dev.lexawhatt.astraengine.surface.SolidPlanetProfile;
 import dev.lexawhatt.astraengine.surface.SurfaceDefinition;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
@@ -71,6 +78,12 @@ final class SpaceBoundaryScenario {
     private double minimumHeadingDot = 1;
     private double minimumUpDot = 1;
     private boolean monitoring;
+    private final StringBuilder frameTrace = new StringBuilder("route,frameMillis,dimensionChanged\n");
+    private final List<Double> frameMillis = new ArrayList<>();
+    private final Consumer<RenderFrameEvent.Post> renderedFrame = event -> recordFrame();
+    private long previousFrameTime;
+    private ResourceKey<Level> previousDimension;
+    private final BitSet dimensionChanges = new BitSet();
     private int reportedStage = -1;
     private long speedRequestedAt;
     private double maximumGroundDrift;
@@ -82,10 +95,17 @@ final class SpaceBoundaryScenario {
         this.cases = rotating ? CASES.stream().filter(value -> value.name.equals("earth-lowland")
                 || value.name.equals("earth-ocean")).toList() : CASES;
         NeoForge.EVENT_BUS.addListener(handoffs);
+        NeoForge.EVENT_BUS.addListener(renderedFrame);
         game.options.bobView().set(false);
+        if (System.getProperty("astraengine.verify.phase", "").equals("earth-space-uncapped-rotating")) {
+            game.options.framerateLimit().set(260);
+            game.options.enableVsync().set(false);
+        }
         game.options.renderDistance().set(3); game.options.simulationDistance().set(5);
         game.options.broadcastOptions();
         evidence.append("graphics=").append(game.options.graphicsMode().get())
+                .append(" fpsLimit=").append(game.options.framerateLimit().get())
+                .append(" vsync=").append(game.options.enableVsync().get())
                 .append(" transparency=").append(Minecraft.useShaderTransparency())
                 .append(" width=").append(game.getWindow().getWidth())
                 .append(" height=").append(game.getWindow().getHeight()).append('\n');
@@ -108,7 +128,6 @@ final class SpaceBoundaryScenario {
         require(System.nanoTime() - since < 360_000_000_000L, "Space journey timed out at " + index + "/" + stage);
         if (!pending.isDone()) { return false; }
         pending.join(); ticks++;
-        if (monitoring && game.screen instanceof ReceivingLevelScreen) { loadingFrames++; }
         // Start after ordinary login loading; the public command also avoids copied-pack M binding conflicts.
         if (stage == 0) {
             if (game.screen != null) { return false; }
@@ -202,6 +221,7 @@ final class SpaceBoundaryScenario {
                     .append(" spaceAltitude=").append(address.altitudeMeters()).append(" loadingFrames=").append(loadingFrames)
                     .append(" maxStepMeters=").append(maximumPositionStep).append(" minHeadingDot=").append(minimumHeadingDot)
                     .append(" minUpDot=").append(minimumUpDot).append(" groundDriftMeters=").append(maximumGroundDrift).append(" rotating=").append(rotating).append('\n');
+            reportFrames(current.name + "-ascent");
             shot("space"); monitoring = false; next(); return false;
         }
         if (stage == 7) {
@@ -248,12 +268,15 @@ final class SpaceBoundaryScenario {
             evidence.append(current.name).append(" descentAltitude=").append(address.altitudeMeters())
                     .append(" loadingFrames=").append(loadingFrames).append(" maxStepMeters=").append(maximumPositionStep)
                     .append(" minHeadingDot=").append(minimumHeadingDot).append(" minUpDot=").append(minimumUpDot).append('\n');
+            reportFrames(current.name + "-return");
             shot("returned"); monitoring = false; tap(GLFW.GLFW_KEY_R); next(); return false;
         }
         if (ticks < 20 || controller.active()) { return false; }
         if (++index < cases.size()) { stage = 2; ticks = 0; since = System.nanoTime(); return false; }
         release(); NeoForge.EVENT_BUS.unregister(handoffs);
+        NeoForge.EVENT_BUS.unregister(renderedFrame);
         var path = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(path);
+        Files.writeString(path.resolve("frame-times.csv"), frameTrace, StandardOpenOption.CREATE_NEW);
         Files.writeString(path.resolve("space-boundaries.txt"), evidence, StandardOpenOption.CREATE_NEW);
         return true;
     }
@@ -270,7 +293,38 @@ final class SpaceBoundaryScenario {
         return new GeographicPosition(location.latitudeRadians(), location.longitudeRadians(),
                 location.altitudeMeters() - game.player.getEyeHeight());
     }
+    private void recordFrame() {
+        if (!monitoring) { return; }
+        if (game.screen instanceof ReceivingLevelScreen) { loadingFrames++; }
+        long now = System.nanoTime();
+        var dimension = game.level == null ? null : game.level.dimension();
+        if (previousFrameTime != 0) {
+            if (!Objects.equals(dimension, previousDimension)) { dimensionChanges.set(frameMillis.size()); }
+            frameMillis.add((now - previousFrameTime) * 1e-6);
+        }
+        previousDimension = dimension;
+        previousFrameTime = now;
+    }
+
+    private void reportFrames(String label) {
+        require(!frameMillis.isEmpty(), "No rendered frames during " + label);
+        for (int i = 0; i < frameMillis.size(); i++) {
+            frameTrace.append(label).append(',').append(frameMillis.get(i)).append(',')
+                    .append(dimensionChanges.get(i)).append('\n');
+        }
+        frameMillis.sort(Double::compare);
+        int count = frameMillis.size();
+        evidence.append(String.format(Locale.ROOT, "%s frames=%d p50=%.3fms p95=%.3fms p99=%.3fms max=%.3fms%n",
+                label, count, frameMillis.get((int) Math.ceil(count * .50) - 1),
+                frameMillis.get((int) Math.ceil(count * .95) - 1), frameMillis.get((int) Math.ceil(count * .99) - 1),
+                frameMillis.getLast()));
+    }
+
     private void resetMetrics() {
+        previousFrameTime = 0;
+        previousDimension = null;
+        dimensionChanges.clear();
+        frameMillis.clear();
         previousBodyEye = null; previousForward = null; previousUp = null;
         maximumPositionStep = 0; minimumHeadingDot = 1; minimumUpDot = 1;
     }

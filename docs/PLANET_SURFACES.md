@@ -24,6 +24,8 @@ tributary cannot drain a channel or create an uphill water step. Conservative cu
 overlap and local reversals; closest-point queries consider all stationary distances of the normalized
 cubic instead of assuming one coarse bracket. Narrower sloped valley walls replace wide flat incision shelves,
 and localized moisture prevents an incised cool dry upland from becoming an artificial desert strip.
+An immutable per-tile list of overlapping curve bounds accelerates those queries for block generation and rendering.
+It preserves the original curve order and the exact per-point valley tests, including at cube seams.
 Native blocks, biomes and orbital materials use the same revised sample. Saved v1-v3 generators remain
 pinned to their original routes, climate and geography; existing worlds are not silently migrated or
 repainted. This is bounded regional routing, not a fine-grained hydraulic erosion simulation.
@@ -31,7 +33,10 @@ repainted. This is bounded regional routing, not a fine-grained hydraulic erosio
 The unreleased v4 revision passes model checks over every regional branch and independent curve
 projection/bound tests. A fresh seven-view native check confirms the canonical river bed/water in actual
 chunks and the geographic layer ownership. Natural-river visual acceptance remains open: narrow channels
-can disappear between coarse mesh samples, and distant vegetation is represented only by its average
+can disappear between coarse mesh samples. On v4, the initial mesh checks dry edges between 16 and
+2,048 meters long for a routed channel at their midpoint and quarter points. A confirmed wet sample is shared by both
+triangles and participates in subsequent bank refinement. Off-center or sub-resolution channels
+can still disappear, and distant vegetation is represented only by its average
 material. A complete host verification batch for the final hydraulic revision is also pending.
 Broad warm arid regions remain actual desert terrain; they are distinct from the narrow low-elevation
 beach class and are not repainted for orbital presentation.

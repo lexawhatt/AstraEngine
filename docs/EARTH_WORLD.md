@@ -77,8 +77,8 @@ Beach/desert materials use the same climate classification as the block generato
 water follows the source-water surface datum. Derivative-filtered material detail
 reduces distant texture shimmer. This mesh does not generate distant voxel chunks.
 The near coverage mask applies only to land within the native far plane and a
-16-to-48-meter neighborhood whose existing terrain sections have finished meshing.
-Until then, the procedural background stays visible. The mask preserves background
+16-to-48-meter neighborhood. Each chunk yields independently when its sampled surface
+sections have finished meshing. Missing or uncompiled neighbors retain their procedural background. The mask preserves background
 water beneath translucent blocks and terrain below high-altitude views.
 
 Terrain, ocean and cloud depth use separate, explicit projections. Clouds stop at

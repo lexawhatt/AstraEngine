@@ -551,7 +551,9 @@ native background; this is not a general pack terrain/shadow integration.
 The near coverage mask excludes land only inside the current storage band and
 native far-plane bound. A bounded 16-to-48-meter neighborhood checks existing
 client chunks, actual top heightmaps and the host renderer's compiled-section
-state before yielding to nearby geometry. Missing/unmeshed terrain retains the
+state before yielding to nearby geometry. Seven row masks cover at most 7 by 7
+chunks relative to the eye. Each chunk can yield independently after its four corners
+and center have compiled surface sections. Missing/unmeshed terrain retains the
 background; these checks never request chunk generation. The far-plane bound is
 also capped by native render distance.
 Background water remains beneath translucent host fluids. Looking down from an

@@ -10,6 +10,7 @@ final class RiverSpline {
     private final SpaceVector along;
     private final SpaceVector across;
     private final double candidateCosine;
+    private final double tileCandidateCosine;
     private final double minAlong, maxAlong, minAcross, maxAcross;
     private final double endpointDistanceMeters;
     private final double[] nearestDerivative;
@@ -51,8 +52,12 @@ final class RiverSpline {
             lowY = Math.min(lowY, y); highY = Math.max(highY, y);
         }
         if (minimumForward <= 0) { throw new IllegalArgumentException("River control hull crosses the planet center"); }
-        candidateCosine = Math.cos(Math.atan2(maximumPerpendicular, minimumForward)
-                + envelopeMeters / ContinentalTerrain.RADIUS_METERS + 1e-10);
+        double candidateAngle = Math.atan2(maximumPerpendicular, minimumForward)
+                + envelopeMeters / ContinentalTerrain.RADIUS_METERS + 1e-10;
+        candidateCosine = Math.cos(candidateAngle);
+        // Normalization on a unit cube face has derivative norm <= 1. The spherical distance
+        // to any point of a tile is bounded by its planar half diagonal.
+        tileCandidateCosine = Math.cos(candidateAngle + Math.sqrt(2) / RiverAtlas.RESOLUTION + 1e-10);
         // Positive projective weights keep the normalized curve inside its projected control hull.
         // The sec^2 bound covers the entire geodesic valley offset in this local gnomonic frame.
         double padding = envelopeMeters / ContinentalTerrain.RADIUS_METERS
@@ -60,6 +65,10 @@ final class RiverSpline {
         minAlong = lowX - padding; maxAlong = highX + padding;
         minAcross = lowY - padding; maxAcross = highY + padding;
         nearestDerivative = derivativeNumerator(controls());
+    }
+
+    boolean overlapsAtlasTile(SpaceVector tileCenter) {
+        return center.dot(tileCenter) >= tileCandidateCosine;
     }
 
     boolean containsCandidate(SpaceVector normal) {

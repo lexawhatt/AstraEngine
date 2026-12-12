@@ -82,7 +82,8 @@ final class EarthCloudGroundScenario {
             new View("material-32km-fixed", 32_000, 16.260205f, 6000, 0, true),
             new View("material-32km-auto", 32_000, 16.260205f, 6000, 0, true),
             new View("material-join-fixed", 0, 8, 6000, 0, true),
-            new View("material-join-auto", 0, 8, 6000, 0, true)
+            new View("material-join-auto", 0, 8, 6000, 0, true),
+            new View("material-descent-fixed", 0, 65, 6000, 0, true)
     };
     private final boolean material;
     private final boolean upperAir;
@@ -394,6 +395,8 @@ final class EarthCloudGroundScenario {
                 .append(" cameraAltitude=").append(game.gameRenderer.getMainCamera().getPosition().y
                         + expectedChart.altitudeOriginMeters())
                 .append(" nearCoverage=").append(values(terrain, "NearCoverage", 1)[0])
+                .append(" coverageRowsLow=").append(Arrays.toString(values(terrain, "CoverageRowsLow", 4)))
+                .append(" coverageRowsHigh=").append(Arrays.toString(values(terrain, "CoverageRowsHigh", 4)))
                 .append(" hostFarPlane=").append(values(terrain, "HostFarPlane", 1)[0])
                 .append(" bodySun=").append(Arrays.toString(values(terrain, "EarthCloudSun", 3)))
                 .append(" materialSource=").append(Arrays.toString(values(terrain, "EarthCloudParams", 4)))

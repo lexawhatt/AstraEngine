@@ -235,6 +235,38 @@ class ContinentalTerrainV4Test {
     }
 
     @Test
+    void aDryMeshEdgeAcrossARoutedChannelSharesCenteredAndOffCenterWater() {
+        assertSharedChannelVertex(600, 600);
+        assertSharedChannelVertex(300, 900);
+    }
+
+    private static void assertSharedChannelVertex(double leftMeters, double rightMeters) {
+        var curve = ATLAS.curve(15);
+        var center = curve.point(.5);
+        var across = PlanetaryFrame.cross(center, curve.tangent(.5)).normalized();
+        var left = center.add(across.multiply(leftMeters / ContinentalTerrain.RADIUS_METERS)).normalized();
+        var right = center.subtract(across.multiply(rightMeters / ContinentalTerrain.RADIUS_METERS)).normalized();
+        if (leftMeters != rightMeters) { assertTrue(!CURRENT.sample(left.add(right).normalized()).water()); }
+        var downstream = curve.tangent(.5).multiply(300 / ContinentalTerrain.RADIUS_METERS);
+        SpaceVector[] banks = {left, right, left.add(downstream).normalized(), right.subtract(downstream).normalized()};
+        for (var bank : banks) { assertTrue(!CURRENT.sample(bank).water()); }
+        assertTrue(CURRENT.sample(center).river());
+        var mesh = ShorelineRefinement.refine(banks, new int[]{0, 1, 2, 1, 0, 3}, CURRENT, () -> false);
+        int shared = -1;
+        for (int i = banks.length; i < mesh.directions().length; i++) {
+            if (mesh.directions()[i].distance(center) < 1e-12) {
+                assertEquals(-1, shared);
+                assertTrue(mesh.samples()[i].river());
+                shared = i;
+            }
+        }
+        assertTrue(shared >= 0);
+        int uses = 0;
+        for (int index : mesh.triangles()) { if (index == shared) { uses++; } }
+        assertTrue(uses >= 4);
+    }
+
+    @Test
     void immutableChartLookupsKeepEverySavedVersionIndependent() {
         for (int version = 1; version <= 4; version++) {
             assertEquals(36, EarthChart.all(version).size());

@@ -5,6 +5,9 @@ uniform float EyeAltitude;
 uniform float AtmosphereDensity;
 uniform float Flash;
 uniform float NearCoverage;
+uniform vec2 CoverageOffset;
+uniform vec4 CoverageRowsLow;
+uniform vec4 CoverageRowsHigh;
 uniform float HostFarPlane;
 uniform vec2 BandAltitude;
 uniform vec2 CloudWind;
@@ -40,7 +43,13 @@ void main() {
     // Water also needs a background beneath the host's translucent surface.
     if (liquidWater < 0.5 && length(localPosition) < HostFarPlane * 0.9
             && max(abs(localPosition.x), abs(localPosition.z)) < NearCoverage
-            && surfaceAltitude > BandAltitude.x && surfaceAltitude <= BandAltitude.y) { discard; }
+            && surfaceAltitude > BandAltitude.x && surfaceAltitude <= BandAltitude.y) {
+        ivec2 chunk = ivec2(floor((localPosition.xz + CoverageOffset) / 16.0));
+        if (all(greaterThanEqual(chunk, ivec2(0))) && all(lessThan(chunk, ivec2(7)))) {
+            int row = int(chunk.y < 4 ? CoverageRowsLow[chunk.y] : CoverageRowsHigh[chunk.y - 4]);
+            if ((row & (1 << chunk.x)) != 0) { discard; }
+        }
+    }
     vec3 normal = normalize(localNormal);
     // The native block renderer shades an upward face at full skylight. Match its face weights
     // so a flat beach does not suddenly become dark where the voxel view ends.

@@ -87,7 +87,9 @@ New **Astra Earth** worlds use terrain v4: curved rivers join ocean outlets thro
 continuous confluences and narrower valleys, with dissected mountain ranges, plateaus, old uplands, lowland
 basins and ocean trenches. Regional temperature, moisture and rain shadows separate
 dry interiors, forests and snowy highlands; river banks receive local moisture.
-Bed and water elevations are shared by chunks and planetary presentation. Existing v1-v3
+The distant mesh samples narrow routed channels between dry banks, and nearby land yields
+to compiled Minecraft terrain one chunk at a time. Bed and water elevations are shared by
+chunks and planetary presentation. Existing v1-v3
 worlds keep their geography; use a new Astra Earth world for the new generation.
 See [river generation and its resolution limits](docs/EARTH_WORLD.md).
 

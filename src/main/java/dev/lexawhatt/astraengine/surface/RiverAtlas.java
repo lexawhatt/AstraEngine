@@ -1,6 +1,7 @@
 package dev.lexawhatt.astraengine.surface;
 
 import dev.lexawhatt.astraengine.cosmos.SpaceVector;
+import java.util.Arrays;
 
 /**
  * Immutable regional drainage on a closed cube sphere. Preparation is CPU work for startup/workers, never a
@@ -11,12 +12,14 @@ public final class RiverAtlas {
     public static final int RESOLUTION = 256;
     private static final double RADIUS = ContinentalTerrain.RADIUS_METERS;
     private static final CubeFace[] FACES = CubeFace.values();
+    private static final int[] NO_CURVES = {};
     private static final double MAX_VALLEY = 6000;
     private static final double MAX_MEANDER = 1200;
     private static final double CURVED_VALLEY_METERS = 1600;
     private final double[] nx, ny, nz, water, area, bends;
     private final int[] downstream, contributors;
     private final RiverSpline[] curves;
+    private final int[][] tileCurves;
     private final RiverJunction[] junctions;
     private final int riverCount;
 
@@ -60,6 +63,7 @@ public final class RiverAtlas {
             if (parent >= 0) { area[parent] += area[node]; contributors[parent] += contributors[node]; }
         }
         curves = curved ? prepareCurves() : null;
+        tileCurves = curved ? indexCurves() : null;
         int count = 0;
         // Sample the actual curved route, not just its coarse endpoints, before assigning water levels.
         for (int node = 0; node < size; node++) {
@@ -190,63 +194,95 @@ public final class RiverAtlas {
         return result;
     }
 
-    boolean candidateNeighborhoodContains(int cell, SpaceVector normal) {
+    private int[][] indexCurves() {
+        // +1 retains the historical positive-edge neighborhood when the face quotient is exactly one.
+        int stride = RESOLUTION + 1;
+        int[][] tiles = new int[FACES.length * stride * stride][];
+        int[] candidates = new int[49];
+        for (var face : FACES) {
+            for (int iz = 0; iz <= RESOLUTION; iz++) {
+                for (int ix = 0; ix <= RESOLUTION; ix++) {
+                    double u = Math.min(1, -1 + 2 * (ix + .5) / RESOLUTION);
+                    double v = Math.min(1, -1 + 2 * (iz + .5) / RESOLUTION);
+                    var center = face.outward().add(face.u().multiply(u)).add(face.v().multiply(v)).normalized();
+                    int count = 0;
+                    for (int z = iz - 3; z <= iz + 3; z++) {
+                        for (int x = ix - 3; x <= ix + 3; x++) {
+                            int cell = neighbor(face.ordinal(), x, z);
+                            if (curves[cell] != null && curves[cell].overlapsAtlasTile(center)) {
+                                candidates[count++] = cell;
+                            }
+                        }
+                    }
+                    tiles[(face.ordinal() * stride + iz) * stride + ix] =
+                            count == 0 ? NO_CURVES : Arrays.copyOf(candidates, count);
+                }
+            }
+        }
+        return tiles;
+    }
+
+    private int[] curvesAt(SpaceVector normal) {
         CubeFace face = CubeFace.containing(normal);
         double forward = normal.dot(face.outward());
         int ix = (int) Math.floor((normal.dot(face.u()) / forward + 1) * .5 * RESOLUTION);
         int iz = (int) Math.floor((normal.dot(face.v()) / forward + 1) * .5 * RESOLUTION);
-        for (int z = iz - 3; z <= iz + 3; z++) {
-            for (int x = ix - 3; x <= ix + 3; x++) {
-                if (neighbor(face.ordinal(), x, z) == cell) { return true; }
-            }
+        int stride = RESOLUTION + 1;
+        return tileCurves[(face.ordinal() * stride + iz) * stride + ix];
+    }
+
+    /** Conservative v4 query used to screen midpoint observations on the distant surface mesh. */
+    boolean mayContainChannel(SpaceVector normal) {
+        for (int cell : curvesAt(normal)) {
+            if (curves[cell].containsCandidate(normal)) { return true; }
+        }
+        return false;
+    }
+
+    boolean candidateNeighborhoodContains(int cell, SpaceVector normal) {
+        for (int candidate : curvesAt(normal)) {
+            if (candidate == cell) { return true; }
         }
         return false;
     }
 
     private ContinentalTerrain.Sample shapeCurved(SpaceVector normal, ContinentalTerrain.Sample base) {
         if (base.heightMeters() < -40) { return base; }
-        CubeFace face = CubeFace.containing(normal);
-        double forward = normal.dot(face.outward());
-        int ix = (int) Math.floor((normal.dot(face.u()) / forward + 1) * .5 * RESOLUTION);
-        int iz = (int) Math.floor((normal.dot(face.v()) / forward + 1) * .5 * RESOLUTION);
         double height = base.heightMeters(), channelWater = Double.POSITIVE_INFINITY, wetness = 0;
-        for (int z = iz - 3; z <= iz + 3; z++) {
-            for (int x = ix - 3; x <= ix + 3; x++) {
-                int cell = neighbor(face.ordinal(), x, z);
-                var curve = curves[cell];
-                if (curve == null || !curve.containsCandidate(normal)) { continue; }
-                double t = curve.closestFraction(normal);
-                double distance = curve.point(t).subtract(normal).length() * RADIUS;
-                double halfWidth = channelHalfWidthMeters(cell);
-                int parent = downstream[cell];
-                var junction = junctions[parent];
-                double waterHeight = junction == null ? water[cell] * (1 - t) + water[parent] * t
-                        : junction.head(normal, curve.endpointDistanceMeters(), water[cell]);
-                double valley = Math.clamp(100 + halfWidth * 1.5
-                        + Math.sqrt(Math.max(0, base.heightMeters() - waterHeight)) * 12, 160, CURVED_VALLEY_METERS);
-                if (distance >= halfWidth + valley) { continue; }
-                boolean wet = distance < halfWidth;
-                double candidate, influence;
-                if (wet) {
-                    // Incisions combine by their lowest solid bed, but a dry adjacent bank does not
-                    // own the water in an actual channel. At overlaps use the lower connected water
-                    // surface, so tributaries cannot dam the receiving channel.
-                    channelWater = Math.min(channelWater, waterHeight);
-                    influence = 1;
-                    double depth = Math.clamp(halfWidth * .08, 3, 18);
-                    candidate = Math.min(base.heightMeters(), waterHeight
-                            - depth * (1 - distance * distance / (halfWidth * halfWidth)));
-                } else {
-                    double fraction = (distance - halfWidth) / valley;
-                    // Sloped valley walls rise immediately out of the channel. The previous wide flat
-                    // shelf made kilometer-wide ribbons when regional routing breached a ridge.
-                    double rise = fraction * (2 - fraction);
-                    influence = 1 - rise;
-                    candidate = waterHeight + Math.max(0, base.heightMeters() - waterHeight) * rise;
-                }
-                if (wet || candidate < base.heightMeters()) { wetness = Math.max(wetness, influence); }
-                height = Math.min(height, candidate);
+        for (int cell : curvesAt(normal)) {
+            var curve = curves[cell];
+            if (!curve.containsCandidate(normal)) { continue; }
+            double t = curve.closestFraction(normal);
+            double distance = curve.point(t).subtract(normal).length() * RADIUS;
+            double halfWidth = channelHalfWidthMeters(cell);
+            int parent = downstream[cell];
+            var junction = junctions[parent];
+            double waterHeight = junction == null ? water[cell] * (1 - t) + water[parent] * t
+                    : junction.head(normal, curve.endpointDistanceMeters(), water[cell]);
+            double valley = Math.clamp(100 + halfWidth * 1.5
+                    + Math.sqrt(Math.max(0, base.heightMeters() - waterHeight)) * 12, 160, CURVED_VALLEY_METERS);
+            if (distance >= halfWidth + valley) { continue; }
+            boolean wet = distance < halfWidth;
+            double candidate, influence;
+            if (wet) {
+                // Incisions combine by their lowest solid bed, but a dry adjacent bank does not
+                // own the water in an actual channel. At overlaps use the lower connected water
+                // surface, so tributaries cannot dam the receiving channel.
+                channelWater = Math.min(channelWater, waterHeight);
+                influence = 1;
+                double depth = Math.clamp(halfWidth * .08, 3, 18);
+                candidate = Math.min(base.heightMeters(), waterHeight
+                        - depth * (1 - distance * distance / (halfWidth * halfWidth)));
+            } else {
+                double fraction = (distance - halfWidth) / valley;
+                // Sloped valley walls rise immediately out of the channel. The previous wide flat
+                // shelf made kilometer-wide ribbons when regional routing breached a ridge.
+                double rise = fraction * (2 - fraction);
+                influence = 1 - rise;
+                candidate = waterHeight + Math.max(0, base.heightMeters() - waterHeight) * rise;
             }
+            if (wet || candidate < base.heightMeters()) { wetness = Math.max(wetness, influence); }
+            height = Math.min(height, candidate);
         }
         double level = Math.max(height, Double.isFinite(channelWater) ? channelWater : 0);
         var result = ContinentalTerrainV3.climate(base, height, level);
