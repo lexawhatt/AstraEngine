@@ -229,12 +229,11 @@ changing the canonical radius or orbits. No automatic extraction occurs until
 an operator starts the cycle. Sol's planetary illumination also follows the Sun's
 visual luminosity; server block light remains unchanged.
 
-Set quality with `/astra-render quality low|balanced|high`. The astronomical
-shader uses 3, 4, or 5 procedural noise octaves respectively; low omits the finest
-star layer. The body limit is the same at every setting. These settings bound
-workload rather than guarantee FPS on any GPU. The sky renders into RGBA16F with
-multilevel bloom and one final exposure transform. Low/balanced/high use 4/5/6
-bloom levels. HDR controls and limits are described in the
+AstraGraphics provides Low, Medium, High and Ultra via the Mods configuration
+screen or `/astra-render quality <preset>`. The catalog body limit is shared.
+Low and Medium use reduced-resolution near-Earth orbital images. High and Ultra
+use the full viewport and progressively increase orbital relief and cloud sampling.
+Low uses four bloom levels, Medium five, and High and Ultra six. HDR controls and limits are described in the
 [rendering documentation](RENDERING.md); full global illumination and physical
 ray tracing are not implemented.
 

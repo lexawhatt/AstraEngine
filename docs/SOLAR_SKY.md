@@ -111,7 +111,7 @@ shared solar GLSL code. The photosphere, granulation, spots, corona, and bright
 arcs change as the star depletes; pulsations intensify before collapse. A brief
 flash follows, then expanding gas layers with irregular edges, knots and fine
 filaments. Warm ejecta cools toward restrained red/blue emission and a dim mature
-remnant. A bounded 6/8/10-sample volume integral at low/balanced/high quality
+remnant. A bounded 6/8/10-sample volume integral at Low/Medium/High quality (Ultra uses the High solar budget)
 replaces the old flat ring-like shell. This is an artistic emission model, without
 hydrodynamic simulation or spectrally resolved radiative transfer.
 The flash has a bright core and weaker angular wings that fade away from the

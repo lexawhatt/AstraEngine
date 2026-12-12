@@ -21,7 +21,7 @@ Unknown versions, conflicting identities, unreadable existing manifests and miss
 
 `SolidPlanetTerrain` samples a body-fixed unit direction. Host columns, globe height/color maps and nearby landscape meshes call that same field. Poles and face boundaries do not choose separate terrain seeds.
 
-New Astra Earth worlds select continental terrain v4. It retains the regional drainage graph while
+New Astra Earth worlds select continental terrain v5. Its river network uses the v4 regional drainage graph,
 joining its nodes with cubic Hermite curves. Main tributaries and outgoing channels share geographic
 tangent directions at confluences. Water levels are prepared against the curved route and decrease
 toward ocean outlets. Overlapping tributaries share a bounded hydraulic head, so changing the nearest
@@ -35,7 +35,17 @@ Native blocks, biomes and orbital materials use the same revised sample. Saved v
 pinned to their original routes, climate and geography; existing worlds are not silently migrated or
 repainted. This is bounded regional routing, not a fine-grained hydraulic erosion simulation.
 
-The unreleased v4 revision passes model checks over every regional branch and independent curve
+Version five adds oxbow lakes beside selected inland rivers. A seeded survey selects moist floodplains
+with shallow river grades and checks the adjacent land for room to hold water. An abandoned curved
+channel has a horizontal water surface referenced to the adjacent river, a bed up to six meters
+below that surface, sloping banks and a dry neck. The ordinary active channel remains connected
+to its downstream reach. Lake columns supply freshwater to native blocks, biome selection and
+surface materials. The same geographic query supplies nearby and orbital renderers. Lakes narrower
+than the sampling footprint may disappear at a distance. Existing v4 saves keep their original
+terrain, including around newly generated chunks. This generation stage models standing water
+at world creation. It has no seasonal flooding, sediment transport or changing river courses.
+
+The v4 revision passes model checks over every regional branch and independent curve
 projection/bound tests. A fresh seven-view native check confirms the canonical river bed/water in actual
 chunks and the geographic layer ownership. Natural-river visual acceptance remains open: narrow channels
 can disappear between coarse mesh samples. On v4, the initial mesh tests dry edges from 16 to 4,096 meters for a routed channel.

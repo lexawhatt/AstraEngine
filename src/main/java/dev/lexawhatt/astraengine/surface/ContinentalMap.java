@@ -115,10 +115,10 @@ public final class ContinentalMap {
     }
 
     private static void put(float[] values, int offset, ContinentalTerrain.Sample sample) {
-        values[offset] = (float) (sample.river() ? sample.waterMeters() : sample.heightMeters());
+        values[offset] = (float) (sample.freshwater() ? sample.waterMeters() : sample.heightMeters());
         values[offset + 1] = (float) sample.temperature();
         values[offset + 2] = (float) sample.moisture();
-        values[offset + 3] = sample.river() ? -1 : (float) sample.mountainMask();
+        values[offset + 3] = sample.freshwater() ? -1 : (float) sample.mountainMask();
     }
 
     private static void require(ContinentalTerrain terrain, BooleanSupplier cancelled) {

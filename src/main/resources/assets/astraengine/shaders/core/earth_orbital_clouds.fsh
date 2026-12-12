@@ -3,6 +3,8 @@
 uniform mat4 InverseViewProjection;
 uniform mat3 CloudSystemToBody;
 uniform vec2 ScreenSize;
+uniform vec2 OrbitalScenePixels;
+#define ASTRA_ORBITAL_PIXELS (OrbitalScenePixels.x > 0.0 ? OrbitalScenePixels : ScreenSize)
 uniform vec2 TransportSize;
 uniform int Detail;
 uniform int CloudForegroundAir;
@@ -16,6 +18,7 @@ out vec4 fragColor;
 #moj_import <astraengine:celestial_display.glsl>
 #moj_import <astraengine:earth_optics.glsl>
 #moj_import <astraengine:cloud_density.glsl>
+#define ASTRA_ORBITAL_CLOUD_DETAIL
 #moj_import <astraengine:earth_clouds.glsl>
 
 void main() {
@@ -23,9 +26,9 @@ void main() {
     vec3 ray = normalize(reconstructed.xyz / reconstructed.w);
     // Keep the retained direct path's field footprint. Spatial reconstruction filters the fewer view rays;
     // changing the density footprint as well would change the medium at fallback boundaries.
-    float pixelAngle = max(length(dFdx(ray)) * TransportSize.x / ScreenSize.x,
-                           length(dFdy(ray)) * TransportSize.y / ScreenSize.y) * 0.65;
-    pixelAngle = max(pixelAngle, 1.0 / max(ScreenSize.x, ScreenSize.y) * 0.25);
+    float pixelAngle = max(length(dFdx(ray)) * TransportSize.x / ASTRA_ORBITAL_PIXELS.x,
+                           length(dFdy(ray)) * TransportSize.y / ASTRA_ORBITAL_PIXELS.y) * 0.65;
+    pixelAngle = max(pixelAngle, 1.0 / max(ASTRA_ORBITAL_PIXELS.x, ASTRA_ORBITAL_PIXELS.y) * 0.25);
     vec3 cloudRay = CloudSystemToBody * ray;
     vec2 ground = earthCloudSphere(CloudPlanet.xyz, cloudRay, CloudPlanet.w);
     bool hit = ground.x > 0.0 && ground.y > ground.x;
@@ -34,7 +37,7 @@ void main() {
     gl_FragDepth = hit ? ground.x / (ground.x + CloudPlanet.w) : 1.0;
     float cloudDistance;
     vec4 value = earthCloudTransport(CloudPlanet.xyz, cloudRay, limitKm, pixelAngle,
-            Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
+            Detail >= 6 ? 48 : Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
     // The retained direct compositor rejects these negligible/invalid-interface contributions.
     // Preserve that identity before the result is quantized into the owned attachment.
     if (value.a >= 0.99999 || (CloudForegroundAir != 0 && cloudDistance <= 0.0)) {

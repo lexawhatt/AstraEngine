@@ -91,8 +91,8 @@ screenshots under `evidence/revisit/`. Run the uncapped pair in its own
 directory for frame pacing without profiling overhead. For the 30-45 FPS
 flight target, report the shares of frames exceeding 33.33 and 22.22 ms,
 p95, p99 and the longest frame for each measured route.
-The rotating flight fixtures accept `-PverifyFlightQuality=low|balanced|high` at
-1280x720. The report
+The rotating flight fixtures accept `-PverifyFlightQuality=low` or
+`-PverifyFlightQuality=medium` for the standard 1280x720 comparison. The report
 records the active quality and actual window dimensions. Use the same values
 on each launch in a comparison. Count complete one-second intervals with fewer
 than 30 frames to distinguish isolated stalls from sustained slow flight. On Java 21,
@@ -111,3 +111,5 @@ They do not measure frame-time percentiles or checkpoint latency. The Earth
 occlusion timing comparison disables clouds. For performance comparisons,
 record the scenario, world, source revision, heap, graphics settings, mod set,
 hardware and sample distribution alongside the result.
+
+Flight performance qualification uses Low and Medium separately. High and Ultra are image-quality profiles.

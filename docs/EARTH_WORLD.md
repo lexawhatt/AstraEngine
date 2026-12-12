@@ -143,16 +143,16 @@ fractional/overflowing identities fail validation. Startup rejects a partial or
 changed active Earth preset instead of allocating replacement worlds. Ordinary
 host chunk storage retains builds and block entities through shutdown and restart.
 
-New Earth worlds select terrain version 4. It retains the broad continental structure
+New Earth worlds select terrain version 5. It retains the broad continental structure
 of version 2, adds plateau provinces, eroded uplands, foothills, rolling lowlands,
 basins, finer ridged mountain spurs and connected regional river valleys. Offshore
 relief includes ridges, trenches and abyssal variation. Annual-mean zonal climate
 uses latitude, altitude, coastal moderation and regional moisture variation; an
 upwind plateau sample supplies a bounded rain-shadow approximation. It does not
-simulate tectonics or atmospheric circulation. Versions 1, 2 and 3 remain readable with their exact original relief and
+simulate tectonics or atmospheric circulation. Versions 1 through 4 remain readable with their original relief and
 biomes. Terrain and biome source versions must agree; the server sends the saved
 terrain version to clients (Earth context protocol 3). Updating the mod does not
-upgrade a saved world's generator. Create a new **Astra Earth** world to use v4;
+upgrade a saved world's generator. Create a new **Astra Earth** world to use v5;
 editing saved version fields is not a migration.
 
 Regional drainage uses an original Java implementation of
@@ -173,6 +173,14 @@ channel water survives overlapping dry banks, and local riparian moisture keeps
 an incised temperate valley from becoming an artificial desert strip. This is a
 regional drainage approximation, not a fluid or sediment simulation. Small streams
 below the graph resolution are still outside its scope.
+
+Version 5 places oxbow lakes on selected low-gradient floodplains. Each lake represents
+an abandoned bend beside the active river. The nearby channel sets the water level.
+The lake surface is horizontal, with a bed two to six meters below it along the old
+channel centerline. Dry land separates the bend from the river. Temperature and moisture
+feed the ordinary climate field and a submerged lake column uses the freshwater biome.
+The geographic reference is the abandoned bends visible along the
+[Arkansas River in NASA astronaut photography](https://science.nasa.gov/earth/earth-observatory/arkansas-river-meanders-83531/).
 
 The same sampler returns bed elevation, water elevation, temperature and moisture.
 Chunk columns, landing queries and distant/orbital presentation

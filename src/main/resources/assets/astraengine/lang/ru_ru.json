@@ -1,0 +1,20 @@
+{
+  "astraengine.performance.check": "Проверка производительности (60 с)",
+  "astraengine.performance.stop": "Остановить и сохранить",
+  "astraengine.performance.started": "Начат замер на %s с. Пролетите обычный маршрут.",
+  "astraengine.performance.active": "Идёт запись: %s из %s с.",
+  "astraengine.performance.saving": "Сохранение отчёта…",
+  "astraengine.performance.idle": "Замер не запущен.",
+  "astraengine.performance.saved": "Отчёт сохранён: %s",
+  "astraengine.performance.failed": "Не удалось сохранить отчёт. Подробности в журнале игры.",
+  "astraengine.graphics.title": "AstraGraphics",
+  "astraengine.graphics.low": "Низкое",
+  "astraengine.graphics.medium": "Среднее",
+  "astraengine.graphics.high": "Высокое",
+  "astraengine.graphics.ultra": "Ультра",
+  "astraengine.graphics.selected": "%s (выбрано)",
+  "astraengine.graphics.low.tip": "Минимальная детализация облаков и рельефа для полёта.",
+  "astraengine.graphics.medium.tip": "Средняя детализация облаков и рельефа для полёта.",
+  "astraengine.graphics.high.tip": "Облака в половинном разрешении и более детальный орбитальный рельеф для мощных видеокарт.",
+  "astraengine.graphics.ultra.tip": "Облака в полном разрешении и максимальная детализация орбитального вида для снимков."
+}

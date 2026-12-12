@@ -223,8 +223,8 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         transport.safeGetUniform("CloudLayer").set(value.cloudBaseKm, value.cloudTopKm);
         transport.safeGetUniform("CloudParams").set(value.coverage, value.aerosol, value.incident, value.moonlight);
         transport.safeGetUniform("Weather").set(value.rain, value.thunder);
-        transport.safeGetUniform("ViewSteps").set(32 + value.quality.ordinal() * 16);
-        transport.safeGetUniform("ShadowSteps").set(4 + value.quality.ordinal());
+        transport.safeGetUniform("ViewSteps").set(32 + Math.min(value.quality.ordinal(), 2) * 16);
+        transport.safeGetUniform("ShadowSteps").set(4 + Math.min(value.quality.ordinal(), 2));
         transport.safeGetUniform("ShaftStrength").set(value.shafts ? 1.0f : 0.0f);
         transport.safeGetUniform("SkyAccess").set(value.skyAccess);
         transport.safeGetUniform("SceneTexel").set(1.0f / main.width, 1.0f / main.height);
@@ -244,7 +244,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
     }
 
     private void ensureTargets(RenderTarget main, RenderOptions.Quality quality) {
-        int divisor = switch (quality) { case LOW -> 6; case BALANCED -> 4; case HIGH -> 2; };
+        int divisor = quality.cloudDivisor;
         int width = Math.max(1, main.width / divisor);
         int height = Math.max(1, main.height / divisor);
         if (scene != null && scene.width == main.width && scene.height == main.height

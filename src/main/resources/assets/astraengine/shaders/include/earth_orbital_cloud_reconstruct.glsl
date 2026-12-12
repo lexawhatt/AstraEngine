@@ -1,3 +1,6 @@
+#ifndef ASTRA_ORBITAL_PIXELS
+#define ASTRA_ORBITAL_PIXELS ScreenSize
+#endif
 // Canonical Earth borrows the two otherwise unused legacy height-tile units.
 // The color contains premultiplied cloud radiance including its own foreground air, and transmittance.
 uniform int OrbitalCloudReady;
@@ -21,7 +24,7 @@ bool earthOrbitalCloudLookup(vec3 cloudRay, float actualDistanceKm, float pixelA
                 || isnan(altitude) || isinf(altitude)) { return false; }
     }
     ivec2 size = textureSize(EarthHeightTile1, 0);
-    vec2 position = gl_FragCoord.xy / ScreenSize * vec2(size) - 0.5;
+    vec2 position = gl_FragCoord.xy / ASTRA_ORBITAL_PIXELS * vec2(size) - 0.5;
     ivec2 first = ivec2(floor(position));
     vec2 fraction = fract(position);
     vec4 sum = vec4(0.0);

@@ -189,9 +189,9 @@ public final class CosmosRenderer implements AutoCloseable {
         planetContexts = source;
     }
 
-    /** Sets the procedural detail budget: 0 low, 1 balanced, 2 high. Render thread only. */
+    /** Sets the procedural detail budget: 0 low, 1 medium, 2 high, 3 ultra. Render thread only. */
     public void setQuality(int value) {
-        if (value < 0 || value > 2) { throw new IllegalArgumentException("Cosmos quality must be in 0..2"); }
+        if (value < 0 || value > 3) { throw new IllegalArgumentException("Cosmos quality must be in 0..3"); }
         quality = value;
     }
 
@@ -324,10 +324,9 @@ public final class CosmosRenderer implements AutoCloseable {
         uploadUniverse(system, cameraMeters);
         shader.safeGetUniform("Exposure").set(Math.clamp(exposure, 0.1f, 4));
         shader.safeGetUniform("Detail").set(quality + 3);
-        shader.safeGetUniform("ReliefBudget").set(quality == 0 ? 16.0f : quality == 1 ? 24.0f : 32.0f, 10.0f, 7.0f);
+        shader.safeGetUniform("ReliefBudget").set(quality == 0 ? 16.0f : quality == 1 ? 24.0f : quality == 2 ? 32.0f : 48.0f, 10.0f, 7.0f);
         shader.safeGetUniform("Supernova").set(system.kind() == CosmosSystem.Kind.SUPERNOVA ? 1 : 0);
         var window = Minecraft.getInstance().getWindow();
-        shader.safeGetUniform("ScreenSize").set((float) window.getWidth(), (float) window.getHeight());
 
         shader.safeGetUniform("CalendarEarth").set(earthOrientation == null ? 0 : 1);
         FlightOrientation rotation = earthOrientation == null ? FlightOrientation.IDENTITY : earthOrientation;
@@ -452,6 +451,11 @@ public final class CosmosRenderer implements AutoCloseable {
                     : (float) (earthOrientation == null ? definition.spinRadians(orbitalSeconds, timeSeconds * 20)
                             : Math.IEEEremainder(orbitalSeconds, body.orbitalPeriodSeconds()) / body.orbitalPeriodSeconds() * Math.PI * 2));
         }
+        boolean scalePlanet = !late && cloudFrame != null && atmosphereIndex == cloudBodyIndex && options != null;
+        int sceneWidth = scalePlanet ? options.quality().orbitalPixels(window.getWidth()) : window.getWidth();
+        int sceneHeight = scalePlanet ? options.quality().orbitalPixels(window.getHeight()) : window.getHeight();
+        shader.safeGetUniform("ScreenSize").set((float) sceneWidth, (float) sceneHeight);
+        shader.safeGetUniform("OrbitalScenePixels").set((float) sceneWidth, (float) sceneHeight);
         if (!nearbyEarth) { earthHeights.close(); }
         earthHeights.bind(shader);
         if (mappedContinent) { continental.update(continentalVersion, continentalObserver); }
@@ -499,7 +503,7 @@ public final class CosmosRenderer implements AutoCloseable {
                                 shader.getUniform("BodySpin[" + cloudBodyIndex + "]").getFloatBuffer().get(0),
                                 systemObserverKm, cloudSystemSun,
                                 evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
-                                quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this);
+                                quality, sceneWidth, sceneHeight, cloudNoise, atmosphereOptics, this);
                 if (actualEndpoint) {
                     orbitalClouds.deactivate(shader);
                 } else {
@@ -509,7 +513,7 @@ public final class CosmosRenderer implements AutoCloseable {
                             systemObserverKm, cloudSystemSun,
                             atmosphereIndex == cloudBodyIndex,
                             evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
-                            quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this); }
+                            quality, sceneWidth, sceneHeight, cloudNoise, atmosphereOptics, this); }
                     else { orbitalClouds.deactivate(shader); }
                 }
             } else {
@@ -535,18 +539,21 @@ public final class CosmosRenderer implements AutoCloseable {
         shader.safeGetUniform("NucleusBodyIndex").set(nucleusIndex);
         try {
             if (late) {
-                lateSky.render(() -> drawSky(exposure, 1), opacity);
+                lateSky.render(() -> drawSky(exposure, 1, false), opacity);
             } else {
                 lateSky.close();
-                drawSky(exposure, opacity);
+                drawSky(exposure, opacity, scalePlanet);
             }
         } finally { endpointClouds.finishFrame(); }
     }
 
-    private void drawSky(float exposure, float opacity) {
+    private void drawSky(float exposure, float opacity, boolean scalePlanet) {
         try {
-            if (!bloom.render(shader, options, exposure, 12, opacity, endpointClouds.sceneProducer())) {
+            if (!bloom.render(shader, options, exposure, 12, opacity, endpointClouds.sceneProducer(), scalePlanet)) {
                 shader.safeGetUniform("EarthEndpointCapture").set(0);
+                var window = Minecraft.getInstance().getWindow();
+                shader.safeGetUniform("ScreenSize").set((float) window.getWidth(), (float) window.getHeight());
+                shader.safeGetUniform("OrbitalScenePixels").set((float) window.getWidth(), (float) window.getHeight());
                 shader.safeGetUniform("HdrOutput").set(0);
                 try (var state = new FullscreenPass(12)) { FullscreenPass.drawOpacity(shader, opacity); }
             }
@@ -558,7 +565,7 @@ public final class CosmosRenderer implements AutoCloseable {
     private void uploadUniverse(CosmosSystem system, SpaceVector cameraMeters) {
         if (galaxyDefinitions.isEmpty()) { setGalaxySeed(galaxySeed); }
         SpaceVector observer = system.galaxyPosition().add(cameraMeters.multiply(1.0 / CosmosGenerator.LIGHT_YEAR));
-        UniverseFrame frame = UniverseFrame.extract(galaxyDefinitions, regionDefinitions, observer, quality);
+        UniverseFrame frame = UniverseFrame.extract(galaxyDefinitions, regionDefinitions, observer, Math.min(quality, 2));
         galaxyCount = frame.galaxies().size();
         regionCount = frame.regions().size();
         shader.safeGetUniform("GalaxySeed").set(UniverseFrame.shaderSeed(galaxySeed));

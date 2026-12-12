@@ -21,6 +21,10 @@ validates the handoff. If preparation fails, the player retains a valid pose.
 The same geographic model supplies terrain coordinates on descent. See
 [planetary surfaces](docs/PLANET_SURFACES.md) and [flight](docs/COSMOS.md).
 
+New Astra Earth worlds use geographic terrain v5. Low-gradient river floodplains can contain
+oxbow lakes with a shared water level across the basin. Saved terrain versions retain their
+original river and lake geography.
+
 ## Integration
 
 | Task | Reference |
@@ -33,6 +37,44 @@ The same geographic model supplies terrain coordinates on descent. See
 
 The [documentation index](docs/README.md) covers terrain generation, coordinate
 frames, save compatibility, atmosphere and renderer integration.
+
+## AstraGraphics
+
+Open **AstraGraphics** from the AstraEngine entry in the Mods menu, or run
+`/astra-graphics` in a world. Low and Medium are the flight performance
+profiles. High and Ultra prioritize image fidelity. Medium is the default.
+The selected preset is stored in the client instance's `config/astragraphics.toml`.
+
+| Preset | Near-Earth orbital image width and height | Ground cloud image width and height | Orbital terrain search steps |
+| --- | --- | --- | ---: |
+| Low | 50% | 1/6 | 16 |
+| Medium | 75% | 1/4 | 24 |
+| High | 100% | 1/2 | 32 |
+| Ultra | 100% | 100% | 48 |
+
+Percentages apply to Astra's private render targets. Minecraft blocks, menus and
+the final framebuffer retain the window resolution. High and Ultra also increase
+orbital cloud integration above 24 km to 20 and 32 samples respectively, subject
+to the length of the visible cloud interval. `/astra-render quality balanced`
+selects Medium for compatibility.
+
+### Performance check
+
+In a world, open `/astra-graphics` and select **Performance check (60 s)**.
+Fly the route normally. The report is saved automatically. Alternatively use
+`/astra-performance start 120`, `/astra-performance status`, or
+`/astra-performance stop`. Share the resulting JSON from
+`astraengine/performance/` under the launcher instance's game directory.
+On the default macOS launcher this is
+`~/Library/Application Support/minecraft/astraengine/performance/`.
+
+The report records end-of-frame wall intervals, average FPS, p50/p95/p99 and
+longest frame, counts over the 30/45 FPS budgets, and JVM heap/GC counters.
+It includes CPU, GPU/OpenGL, Java, OS, mods and initial graphics settings.
+Indexed segments record dimension, framebuffer dimensions, preset and loading,
+pause or menu state. Vsync and the configured frame limit stay active.
+Files are local. A GPU utilization measurement or per-pass GPU time requires a
+separate GPU profiling tool.
 
 ## Build
 

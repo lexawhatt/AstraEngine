@@ -231,6 +231,14 @@ public final class RiverAtlas {
         return tileCurves[(face.ordinal() * stride + iz) * stride + ix];
     }
 
+    ContinentalTerrain.Sample applyLakes(SpaceVector normal, ContinentalTerrain.Sample sample, FloodplainLake[] lakes) {
+        if (sample.water() || sample.heightMeters() < 4 || sample.heightMeters() > 1050) { return sample; }
+        for (int cell : curvesAt(normal)) {
+            if (lakes[cell] != null) { sample = lakes[cell].shape(normal, sample); }
+        }
+        return sample;
+    }
+
     /** Conservative v4 query used to screen midpoint observations on the distant surface mesh. */
     boolean mayContainChannel(SpaceVector normal) {
         for (int cell : curvesAt(normal)) {

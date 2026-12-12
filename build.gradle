@@ -147,6 +147,7 @@ neoForge {
             jvmArguments.addAll '-Xms1G', '-Xmx' + providers.gradleProperty('verifyHeap').getOrElse('4G')
             systemProperty 'astraengine.verify.phase', providers.gradleProperty('verifyPhase').getOrElse('create')
             systemProperty 'astraengine.verify.graphics', providers.gradleProperty('verifyGraphics').getOrElse('fancy')
+            systemProperty 'astraengine.verify.capturePerformance', providers.gradleProperty('verifyCapturePerformance').getOrElse('false')
             systemProperty 'astraengine.verify.flightDescent', providers.gradleProperty('verifyFlightDescent').getOrElse('false')
             if (providers.gradleProperty('verifyFlightZgc').getOrElse('false').toBoolean()) {
                 jvmArguments.addAll '-XX:+UseZGC', '-XX:+ZGenerational', '-Xlog:gc'

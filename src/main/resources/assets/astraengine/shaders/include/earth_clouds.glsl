@@ -201,7 +201,11 @@ vec4 earthCloudTransport(vec3 originKm, vec3 ray, float limitKm, float pixelAngl
     // Distant shells use stable, footprint-filtered quadrature; close observers retain the full volume budget.
     float observerAltitude = max(0.0, length(originKm) - CloudPlanet.w);
     int count = clamp(requestedSteps, 8, 48);
+#ifdef ASTRA_ORBITAL_CLOUD_DETAIL
+    if (observerAltitude > 24.0) { count = min(count, Detail >= 6 ? 32 : Detail >= 5 ? 20 : 12); }
+#else
     if (observerAltitude > 24.0) { count = min(count, 12); }
+#endif
     vec2 intervals[6];
     int intervalSteps[6];
     int intervalCount = earthCloudViewIntervals(originKm, ray, limitKm, count, intervals, intervalSteps);

@@ -46,7 +46,7 @@ vec4 earthEndpointTransport(vec3 ray, float encoded, float pixelAngle) {
             : length(CloudPlanet.xyz) + CloudPlanet.w + CloudLayer.y;
     float cloudDistance;
     vec4 value = earthCloudTransport(CloudPlanet.xyz, earthEndpointBodyRay(ray), limitKm, pixelAngle,
-            Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
+            Detail >= 6 ? 48 : Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
     if (value.a >= 0.99999 || cloudDistance <= 0.0) { return vec4(0, 0, 0, 1); }
     vec3 airTransmission;
     vec3 airScattering = earthAirScattering(AtmosphereObserver.xyz, ray, AtmosphereObserver.w,

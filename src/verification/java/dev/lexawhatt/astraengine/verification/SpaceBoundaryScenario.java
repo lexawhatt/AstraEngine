@@ -158,7 +158,6 @@ final class SpaceBoundaryScenario {
         if (stage == 0) {
             if (game.screen != null) { return false; }
             if (measurePacing && requestedQuality != null) {
-                require(List.of("low", "balanced", "high").contains(requestedQuality), "Unknown flight quality");
                 game.player.connection.sendCommand("astra-render quality " + requestedQuality);
             }
             game.player.connection.sendCommand("astra-flight map"); next(); return false;
@@ -170,7 +169,7 @@ final class SpaceBoundaryScenario {
             options.setAccessible(true);
             var renderOptions = (dev.lexawhatt.astraengine.client.render.RenderOptions) options.get(controller);
             if (measurePacing && requestedQuality != null) {
-                require(renderOptions.quality().name().equalsIgnoreCase(requestedQuality), "Flight quality did not apply");
+                require(renderOptions.quality() == dev.lexawhatt.astraengine.client.render.RenderOptions.Quality.parse(requestedQuality), "Flight quality did not apply");
             }
             evidence.append("renderQuality=").append(renderOptions.quality()).append('\n');
             map.onClose(); next(); return false;
@@ -247,6 +246,9 @@ final class SpaceBoundaryScenario {
                     controller.setSpeed(wanted); speedRequestedAt = System.nanoTime();
                 }
                 return false;
+            }
+            if (Boolean.getBoolean("astraengine.verify.capturePerformance") && current.fullAscent) {
+                game.player.connection.sendCommand("astra-performance start 60");
             }
             handoff = null; loadingFrames = 0; handoffTicks = 0; handoffSeenAt = 0; monitoring = true;
             maximumGroundDrift = 0;

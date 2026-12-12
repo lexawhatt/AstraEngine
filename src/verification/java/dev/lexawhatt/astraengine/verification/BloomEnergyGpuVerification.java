@@ -81,8 +81,7 @@ final class BloomEnergyGpuVerification {
                                 worstCentroid = Math.max(worstCentroid, centroid);
                                 require(centroid < .05, "Bloom source moved under pyramid reduction "
                                         + quality + " size=" + size + " phase=" + phase + " pixels=" + centroid);
-                                int levels = quality == RenderOptions.Quality.LOW ? 4
-                                        : quality == RenderOptions.Quality.HIGH ? 6 : 5;
+                                int levels = quality.bloomLevels;
                                 for (int radius : new int[] {1 << (levels - 1), 1 << levels}) {
                                     double span = radialSpan(spreadPixels, size, x, y, radius);
                                     worstRadialSpan = Math.max(worstRadialSpan, span);
@@ -149,7 +148,7 @@ final class BloomEnergyGpuVerification {
         }
         verifyHostPrograms(host);
         return String.format(Locale.ROOT,
-                "GPU bloom transfer: %d impulses; 512/513px LOW/BALANCED/HIGH; max kernel center=%.8f edge=%.8f "
+                "GPU bloom transfer: %d impulses; 512/513px LOW/MEDIUM/HIGH/ULTRA; max kernel center=%.8f edge=%.8f "
                 + "total transfer=%.8f display=%.8f centroid=%.6fpx radial span=%.6f; "
                 + "exclusion/off bit-exact. Boundary clamp is bounded, not globally conservative.%n",
                 count, worstCenter, worstEdge, worstTransfer, worstDisplay, worstCentroid, worstRadialSpan);

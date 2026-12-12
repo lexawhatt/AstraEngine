@@ -82,7 +82,7 @@ public final class EarthBiomeSource extends BiomeSource {
     /** Registry holder for the exact sampled column; v3 includes a separate river biome with host features. */
     public Holder<Biome> biome(ContinentalTerrain.Sample sample) {
         if (sample == null) { throw new IllegalArgumentException("A terrain observation is required"); }
-        return terrain.version() >= 3 && sample.river() ? palette.get("river") : biome(EarthClimate.at(sample));
+        return terrain.version() >= 3 && sample.freshwater() ? palette.get("river") : biome(EarthClimate.at(sample));
     }
 
     /** River holder for v3, or the legacy ocean holder where no inland water exists. */

@@ -1,6 +1,12 @@
 package dev.lexawhatt.astraengine.client;
 
+import dev.lexawhatt.astraengine.client.render.AstraGraphicsScreen;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.ModContainer;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lexawhatt.astraengine.client.performance.PerformanceCheck;
 import dev.lexawhatt.astraengine.AstraEngine;
 import dev.lexawhatt.astraengine.client.environment.EnvironmentProfiles;
 import dev.lexawhatt.astraengine.client.flight.RocketController;
@@ -59,7 +65,7 @@ public final class AstraEngineClient {
     }
 
     /** Registers physical-client rendering, resource lifecycle, and presentation handlers. */
-    public AstraEngineClient(IEventBus modEventBus) {
+    public AstraEngineClient(IEventBus modEventBus, ModContainer container) {
         modEventBus.addListener(this::onClientSetup);
         modEventBus.addListener(this::registerEffects);
         modEventBus.addListener(HORIZON::registerShaders);
@@ -70,7 +76,23 @@ public final class AstraEngineClient {
         modEventBus.addListener((RegisterDimensionSpecialEffectsEvent event) -> event.register(
                 ResourceLocation.parse(HorizonScene.DIMENSION_ID), new HorizonEffects(HORIZON)));
         EnvironmentProfiles profiles = new EnvironmentProfiles();
-        RenderOptions options = new RenderOptions(profiles);
+        var graphicsConfig = new ModConfigSpec.Builder();
+        var preset = graphicsConfig.comment("AstraGraphics rendering quality.")
+                .defineEnum("preset", RenderOptions.Quality.MEDIUM);
+        container.registerConfig(ModConfig.Type.CLIENT, graphicsConfig.build(), "astragraphics.toml");
+        RenderOptions options = new RenderOptions(profiles, preset);
+        var performance = new PerformanceCheck(options);
+        NeoForge.EVENT_BUS.addListener(performance::frame);
+        NeoForge.EVENT_BUS.addListener(performance::logout);
+        NeoForge.EVENT_BUS.addListener(performance::registerCommands);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RegisterClientCommandsEvent event) ->
+                event.getDispatcher().register(net.minecraft.commands.Commands.literal("astra-graphics").executes(context -> {
+                    var game = net.minecraft.client.Minecraft.getInstance();
+                    game.tell(() -> game.setScreen(new AstraGraphicsScreen(null, options, performance)));
+                    return 1;
+                })));
+        container.registerExtensionPoint(IConfigScreenFactory.class,
+                (mod, parent) -> new AstraGraphicsScreen(parent, options, performance));
         CelestialExposure exposure = new CelestialExposure(options);
         modEventBus.addListener(exposure::registerShaders);
         NeoForge.EVENT_BUS.addListener(exposure::beginFrame);

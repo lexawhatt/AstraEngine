@@ -66,7 +66,11 @@ final class EarthCloudGroundScenario {
             new View("below-remnant", 500, -25, 6000, 0, true),
             new View("after-reload-healthy", 500, -25, 6000, 0, true),
             new View("upper-zenith", 32_000, -90, 6000, 0, true),
-            new View("upper-horizon-return", 32_000, 8, 6000, 0, true)
+            new View("upper-horizon-return", 32_000, 8, 6000, 0, true),
+            new View("preset-low", 32_000, 8, 6000, 0, true),
+            new View("preset-medium", 32_000, 8, 6000, 0, true),
+            new View("preset-high", 32_000, 8, 6000, 0, true),
+            new View("preset-ultra", 32_000, 8, 6000, 0, true)
     };
     private static final View[] HANDOFF_VIEWS = {
             new View("32km-clouds", 32_000, 16.260205f, 6000, 0, true),
@@ -92,6 +96,9 @@ final class EarthCloudGroundScenario {
     private boolean upperMapRequested;
     private Object upperEndpoint;
     private Object upperMesh;
+    private int presetOpened = -1;
+    private int presetSelected = -1;
+    private int presetMenuFrames;
     private UpperAirLandscapeQualification upperCheck;
     private final boolean handoff;
     private final View[] views;
@@ -106,6 +113,8 @@ final class EarthCloudGroundScenario {
     private final Consumer<RenderFrameEvent.Post> frames = event -> {
         if (game.level != null && game.screen == null && game.getOverlay() == null) { this.frameCount++; }
         else { this.frameCount = 0; }
+        if (game.screen instanceof dev.lexawhatt.astraengine.client.render.AstraGraphicsScreen) { presetMenuFrames++; }
+        else { presetMenuFrames = 0; }
     };
     private CompletableFuture<?> pending = CompletableFuture.completedFuture(null);
     private EarthWeatherPayload sourceWeather;
@@ -181,6 +190,51 @@ final class EarthCloudGroundScenario {
         if (handoffFailure != null) { throw handoffFailure; }
         if (!pending.isDone()) { return false; }
         pending.join();
+        if (view == views.length) {
+            var directory = game.gameDirectory.toPath().resolve("astraengine/performance");
+            if (!Files.isDirectory(directory)) { return false; }
+            try (var paths = Files.list(directory)) {
+                var report = paths.filter(path -> path.toString().endsWith(".json")).findFirst();
+                if (report.isEmpty()) { return false; }
+                var json = com.google.gson.JsonParser.parseString(Files.readString(report.get())).getAsJsonObject();
+                int count = json.getAsJsonObject("summary").get("frames").getAsInt();
+                require(count >= 10 && json.getAsJsonArray("frameIntervalsUs").size() == count
+                                && json.get("finishReason").getAsString().equals("manual")
+                                && json.getAsJsonObject("environment").has("gpuRenderer")
+                                && json.getAsJsonArray("segments").get(0).getAsJsonObject().get("preset").getAsString().equals("ULTRA"),
+                        "Performance button failed to export a complete Ultra report");
+            }
+            return true;
+        }
+        if (views[view].name.startsWith("preset-") && presetSelected != view) {
+            if (presetOpened != view) {
+                game.player.connection.sendCommand("astra-graphics");
+                presetOpened = view;
+            } else if (game.screen instanceof dev.lexawhatt.astraengine.client.render.AstraGraphicsScreen screen) {
+                var preset = views[view].name.substring("preset-".length());
+                var button = screen.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                        .map(net.minecraft.client.gui.components.Button.class::cast)
+                        .filter(b -> b.getMessage().getString().equals(net.minecraft.network.chat.Component
+                                .translatable("astraengine.graphics." + preset).getString())).findFirst().orElseThrow();
+                require(button.active, "Graphics screen did not expose the next preset");
+                if (view == 17) {
+                    if (presetMenuFrames < 2) { return false; }
+                    try (var image = Screenshot.takeScreenshot(game.getMainRenderTarget())) {
+                        image.writeToFile(game.gameDirectory.toPath().resolve("evidence/astragraphics-menu.png"));
+                    }
+                }
+                button.onPress();
+                if (view == 17) {
+                    var startCheck = screen.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                            .map(net.minecraft.client.gui.components.Button.class::cast)
+                            .filter(b -> b.getMessage().equals(net.minecraft.network.chat.Component.translatable(
+                                    "astraengine.performance.check"))).findFirst().orElseThrow();
+                    startCheck.onPress();
+                } else { screen.onClose(); }
+                presetSelected = view;
+            }
+            return false;
+        }
         if (step == 0) {
             if (upperCheck != null) { upperCheck.beginPose(views[view].name); }
             configure(); step = 1; frameCount = 0; sourceReadyFrame = -1;
@@ -223,6 +277,22 @@ final class EarthCloudGroundScenario {
         Object volumes = field(renderer, "volumes");
         var transport = (ShaderInstance) field(volumes, "transport");
         float linear = 0;
+        if (current.name.startsWith("preset-")) {
+            var preset = dev.lexawhatt.astraengine.client.render.RenderOptions.Quality.parse(current.name.substring(7));
+            var target = field(volumes, "sky");
+            int width = (int) field(target, "width"), height = (int) field(target, "height");
+            require(width == game.getMainRenderTarget().width / preset.cloudDivisor
+                            && height == game.getMainRenderTarget().height / preset.cloudDivisor
+                            && program.getUniform("Detail").getIntBuffer().get(0) == 3 + preset.ordinal(),
+                    "Ground renderer did not consume the selected graphics preset");
+            var endpointBase = field(upperEndpoint, "base");
+            require(endpointBase != null && (int) field(endpointBase, "width") == preset.orbitalPixels(game.getMainRenderTarget().width)
+                            && (int) field(endpointBase, "height") == preset.orbitalPixels(game.getMainRenderTarget().height),
+                    "Orbital scene and endpoint cloud targets disagree with the active preset");
+            String config = Files.readString(game.gameDirectory.toPath().resolve("config/astragraphics.toml"));
+            require(config.contains("\"" + preset.name() + "\""), "Selected graphics preset was not saved");
+            evidence.append(current.name).append(" cloudTarget=").append(width).append('x').append(height).append('\n');
+        }
         if (clearView || current.name.equals("upper-horizon-return")) {
             var landscape = field(renderer, "landscape");
             if (field(landscape, "mesh") == null || field(landscape, "pending") != null) {
@@ -311,6 +381,10 @@ final class EarthCloudGroundScenario {
             if (upperCheck != null) { upperCheck.close(); }
             if (handoff) {
                 NeoForge.EVENT_BUS.unregister(handoffBefore); NeoForge.EVENT_BUS.unregister(handoffAfter);
+            }
+            if (views == VIEWS) {
+                game.player.connection.sendCommand("astra-performance stop");
+                return false;
             }
             return true;
         }

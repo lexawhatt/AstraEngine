@@ -53,7 +53,7 @@ final class BloomShapeGpuVerification {
             for (String name : PROGRAMS) { set(pipeline, name, field(host, name)); }
             for (RenderOptions.Quality quality : RenderOptions.Quality.values()) {
                 while (options.quality() != quality) { options.cycleQuality(); }
-                int levels = quality == RenderOptions.Quality.LOW ? 4 : quality == RenderOptions.Quality.HIGH ? 6 : 5;
+                int levels = quality.bloomLevels;
                 for (int odd = 0; odd < 2; odd++) {
                     int width = 1920 + odd, height = 1080 + odd;
                     try (var output = target(width, height)) {
@@ -120,7 +120,7 @@ final class BloomShapeGpuVerification {
         verifyHostPrograms(host);
         String report = String.format(Locale.ROOT,
                 "GPU bloom shape: %d full-bright13px discs;1920x1080/1921x1081;3 subpixel/coarse-grid phases;"
-                + "LOW/BALANCED/HIGH;fixed exposure1,strength.65,radius.65,threshold1. "
+                + "LOW/MEDIUM/HIGH/ULTRA;fixed exposure1,strength.65,radius.65,threshold1. "
                 + "64-azimuth display isophotes .01/.02/.05/.1/.25 outer max span=%.8f (limit.035);"
                 + ".5 inner max span=%.8f (limit.07);full-frame kernel error=%.8f (limit.002);"
                 + "outside-support max=%.8f (limit1e-6). Numeric gates do not replace native visual review.%n",

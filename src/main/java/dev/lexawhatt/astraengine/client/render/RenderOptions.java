@@ -1,5 +1,6 @@
 package dev.lexawhatt.astraengine.client.render;
 
+import net.neoforged.neoforge.common.ModConfigSpec;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -11,14 +12,40 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 
 /** Session-local visual controls; no command here changes the server or saved stellar state. */
 public final class RenderOptions {
+    /** Ordered fidelity presets for client rendering. Medium retains the original balanced budgets. */
     public enum Quality {
-        LOW(4, 0), BALANCED(8, 8), HIGH(16, 16);
+        LOW(4, 0, 6, 4), MEDIUM(8, 8, 4, 5), HIGH(16, 16, 2, 6), ULTRA(16, 16, 1, 6);
+
+        /** Historical source alias for the medium preset. */
+        @Deprecated public static final Quality BALANCED = MEDIUM;
+        public final int cloudDivisor;
+        public final int bloomLevels;
         public final int lights;
         public final int shadowSteps;
-        Quality(int lights, int shadowSteps) { this.lights = lights; this.shadowSteps = shadowSteps; }
+        Quality(int lights, int shadowSteps, int cloudDivisor, int bloomLevels) {
+            this.lights = lights;
+            this.shadowSteps = shadowSteps;
+            this.cloudDivisor = cloudDivisor;
+            this.bloomLevels = bloomLevels;
+        }
+
+        /** Pixel extent of the private near-Earth orbital image for this preset. */
+        public int orbitalPixels(int nativePixels) {
+            return Math.max(1, switch (this) {
+                case LOW -> nativePixels / 2;
+                case MEDIUM -> nativePixels * 3 / 4;
+                case HIGH, ULTRA -> nativePixels;
+            });
+        }
+
+        /** Accepts public preset names and the original balanced command argument. */
+        public static Quality parse(String name) {
+            return "balanced".equalsIgnoreCase(name) ? MEDIUM : valueOf(name.toUpperCase(Locale.ROOT));
+        }
     }
 
-    private Quality quality = Quality.BALANCED;
+    private Quality quality = Quality.MEDIUM;
+    private final ModConfigSpec.EnumValue<Quality> savedQuality;
     private String environment = "auto";
     private final EnvironmentProfiles profiles;
 
@@ -35,9 +62,23 @@ public final class RenderOptions {
     private int selectedLights;
 
     /** Uses the current reloadable profiles for validation and command completion. */
-    public RenderOptions(EnvironmentProfiles profiles) { this.profiles = profiles; }
+    public RenderOptions(EnvironmentProfiles profiles) { this(profiles, null); }
 
-    public Quality quality() { return quality; }
+    /** Uses the loaded client configuration for the preset. Other visual controls remain session-local. */
+    public RenderOptions(EnvironmentProfiles profiles, ModConfigSpec.EnumValue<Quality> savedQuality) {
+        this.profiles = profiles;
+        this.savedQuality = savedQuality;
+    }
+
+    public Quality quality() { return savedQuality == null ? quality : savedQuality.get(); }
+
+    /** Applies a preset on the client thread and saves a changed selection for the next launch. */
+    public void setQuality(Quality value) {
+        if (value == null) { throw new IllegalArgumentException("A graphics preset is required"); }
+        if (value == quality()) { return; }
+        if (savedQuality == null) { quality = value; }
+        else { savedQuality.set(value); savedQuality.save(); }
+    }
     public String environment() { return environment; }
     /** Explicit resource-pack mapping owns the Overworld scene before the built-in astronomical fallback. */
     public boolean astronomicalOverworld() {
@@ -81,7 +122,7 @@ public final class RenderOptions {
     public void toggleFlashlight() { flashlight = !flashlight; }
     /** Disconnect resets the client inspection light. */
     public void clearFlashlight() { flashlight = false; }
-    public void cycleQuality() { quality = Quality.values()[(quality.ordinal() + 1) % Quality.values().length]; }
+    public void cycleQuality() { setQuality(Quality.values()[(quality().ordinal() + 1) % Quality.values().length]); }
     public void cycleEnvironment() {
         environment = switch (environment) {
             case "auto" -> "space";
@@ -122,7 +163,7 @@ public final class RenderOptions {
                 })
                 .executes(context -> {
                     try {
-                        quality = Quality.valueOf(StringArgumentType.getString(context, "name").toUpperCase(Locale.ROOT));
+                        setQuality(Quality.parse(StringArgumentType.getString(context, "name")));
                     } catch (IllegalArgumentException invalid) {
                         context.getSource().sendFailure(Component.translatable("astraengine.render.invalid"));
                         return 0;
@@ -176,8 +217,8 @@ public final class RenderOptions {
     }
 
     private int status(net.minecraft.commands.CommandSourceStack source) {
-        source.sendSuccess(() -> Component.translatable("astraengine.render.status", environment, quality.name(),
-                lighting, bloom, flashlight, selectedLights, quality.lights), false);
+        source.sendSuccess(() -> Component.translatable("astraengine.render.status", environment, quality().name(),
+                lighting, bloom, flashlight, selectedLights, quality().lights), false);
         source.sendSuccess(() -> Component.translatable("astraengine.render.hdr", bloomStrength,
                 bloomThreshold, bloomRadius, exposure), false);
         source.sendSuccess(() -> Component.translatable("astraengine.render.auto_exposure", autoExposure), false);

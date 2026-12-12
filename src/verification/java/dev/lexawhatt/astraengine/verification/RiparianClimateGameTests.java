@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -85,7 +86,7 @@ public final class RiparianClimateGameTests {
         var ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
         JsonObject resource = preset(helper).getAsJsonObject("dimensions").getAsJsonObject(chart.dimensionId())
                 .getAsJsonObject("generator");
-        helper.assertTrue(resource.get("terrain_version").getAsInt() == 4,
+        helper.assertTrue(resource.get("terrain_version").getAsInt() == ContinentalTerrain.CURRENT_VERSION,
                 "Fresh Earth preset did not select the riparian algorithm");
         int previousHeight = Integer.MIN_VALUE;
         for (int version : new int[]{3, 4}) {
@@ -120,6 +121,38 @@ public final class RiparianClimateGameTests {
                         "Native valley blocks and orbital material disagree with the revised riparian climate");
             }
         }
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "astraengine_verify", template = "empty", timeoutTicks = 400)
+    public static void oxbowContainsFreshwaterAboveItsNativeBed(GameTestHelper helper) {
+        var position = new GeographicPosition(Math.toRadians(14.4232475), Math.toRadians(-42.9300194), 271.8718);
+        var chart = EarthChart.owner(position, 5).orElseThrow();
+        var point = chart.resolve(position).orElseThrow();
+        int x = (int) Math.floor(point.x()), z = (int) Math.floor(point.z());
+        var level = helper.getLevel();
+        var random = level.getChunkSource().randomState();
+        var resource = preset(helper).getAsJsonObject("dimensions").getAsJsonObject(chart.dimensionId());
+        var generator = (EarthChunkGenerator) ChunkGenerator.CODEC.parse(
+                RegistryOps.create(JsonOps.INSTANCE, level.registryAccess()), resource.get("generator")).getOrThrow();
+        var sample = generator.terrain().sample(chart.normal(x + .5, z + .5));
+        helper.assertTrue(sample.lake() && !sample.river(), "The saved preset lost its oxbow");
+        var chunk = new ProtoChunk(new ChunkPos(Math.floorDiv(x, 16), Math.floorDiv(z, 16)), UpgradeData.EMPTY,
+                LevelHeightAccessor.create(EarthChart.MIN_Y, EarthChart.HEIGHT),
+                level.registryAccess().registryOrThrow(Registries.BIOME), null);
+        generator.createBiomes(random, Blender.empty(), level.structureManager(), chunk).join();
+        chunk.setPersistedStatus(ChunkStatus.BIOMES);
+        generator.fillFromNoise(Blender.empty(), random, level.structureManager(), chunk).join();
+        int bed = (int) Math.floor(sample.heightMeters()) - chart.altitudeOriginMeters();
+        int water = (int) Math.floor(sample.waterMeters()) - chart.altitudeOriginMeters();
+        helper.assertTrue(bed < water && chunk.getBlockState(new BlockPos(x, bed - 1, z)).isSolid(),
+                "Oxbow lost its solid lakebed");
+        for (int y = bed; y < water; y++) {
+            helper.assertTrue(chunk.getBlockState(new BlockPos(x, y, z)).is(Blocks.WATER), "Oxbow water column is incomplete");
+        }
+        helper.assertTrue(chunk.getBlockState(new BlockPos(x, water, z)).isAir(), "Oxbow overflowed its banks");
+        helper.assertTrue(chunk.getNoiseBiome(Math.floorDiv(x, 4), Math.floorDiv(bed, 4), Math.floorDiv(z, 4))
+                .is(net.minecraft.world.level.biome.Biomes.RIVER), "Oxbow lost its freshwater biome");
         helper.succeed();
     }
 

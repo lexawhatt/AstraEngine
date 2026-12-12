@@ -203,7 +203,7 @@ Wind uses the host game clock, independent of the seasonal `dayTime` clock.
 ```text
 /astra-render shafts true
 /astra-render cloud-cover 0.65
-/astra-render quality balanced
+/astra-render quality medium
 /astra-render cloud-cover auto
 ```
 

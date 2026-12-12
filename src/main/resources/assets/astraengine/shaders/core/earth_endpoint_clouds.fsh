@@ -3,6 +3,8 @@
 uniform mat4 InverseViewProjection;
 uniform mat3 CloudSystemToBody;
 uniform vec2 ScreenSize;
+uniform vec2 OrbitalScenePixels;
+#define ASTRA_ORBITAL_PIXELS (OrbitalScenePixels.x > 0.0 ? OrbitalScenePixels : ScreenSize)
 uniform int Detail;
 uniform vec4 AtmosphereObserver;
 uniform vec3 SunDirection;
@@ -14,6 +16,7 @@ out vec4 fragColor;
 #moj_import <astraengine:celestial_display.glsl>
 #moj_import <astraengine:earth_optics.glsl>
 #moj_import <astraengine:cloud_density.glsl>
+#define ASTRA_ORBITAL_CLOUD_DETAIL
 #moj_import <astraengine:earth_clouds.glsl>
 #moj_import <astraengine:earth_endpoint_transport.glsl>
 
@@ -25,7 +28,7 @@ void main() {
     float projectiveLength = length(unnormalized);
     vec3 ray = unnormalized / projectiveLength;
     float pixelAngle = max(max(length(dFdx(ray)), length(dFdy(ray))) * 0.65,
-            1.0 / max(ScreenSize.x, ScreenSize.y) * 0.25);
+            1.0 / max(ASTRA_ORBITAL_PIXELS.x, ASTRA_ORBITAL_PIXELS.y) * 0.25);
     ivec2 fullPixel = ivec2(gl_FragCoord.xy);
     float encoded = texelFetch(EarthEndpointDepth, fullPixel, 0).r;
     gl_FragDepth = 0.0;

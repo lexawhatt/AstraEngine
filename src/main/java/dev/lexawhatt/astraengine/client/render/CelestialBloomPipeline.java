@@ -93,12 +93,12 @@ public final class CelestialBloomPipeline implements AutoCloseable {
 
     /** Applies opacity only to the final display composition; HDR radiance and bloom extraction stay unchanged. */
     public boolean render(ShaderInstance celestial, RenderOptions options, float exposure, int samplerCount, float opacity) {
-        return render(celestial, options, exposure, samplerCount, opacity, null);
+        return render(celestial, options, exposure, samplerCount, opacity, null, false);
     }
 
     /** Optional synchronous producer draws into the bound scene before metering/bloom; no scene feedback. */
     boolean render(ShaderInstance celestial, RenderOptions options, float exposure, int samplerCount,
-                   float opacity, Runnable sceneProducer) {
+                   float opacity, Runnable sceneProducer, boolean scalePlanet) {
         if (options == null || allocationFailed || downsample == null || coarse == null
                 || upsample == null || wing == null || composite == null) {
             return false;
@@ -108,11 +108,12 @@ public final class CelestialBloomPipeline implements AutoCloseable {
             int[] viewport = new int[4];
             GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
             if (viewport[2] <= 0 || viewport[3] <= 0) { return false; }
-            int levels = options.quality() == RenderOptions.Quality.LOW ? 4
-                    : options.quality() == RenderOptions.Quality.HIGH ? 6 : 5;
+            int levels = options.quality().bloomLevels;
             RenderSystem.activeTexture(GL13.GL_TEXTURE0);
             try {
-                ensureTargets(viewport[2], viewport[3], levels);
+                int width = scalePlanet ? options.quality().orbitalPixels(viewport[2]) : viewport[2];
+                int height = scalePlanet ? options.quality().orbitalPixels(viewport[3]) : viewport[3];
+                ensureTargets(width, height, levels);
             } catch (IllegalStateException failure) {
                 close();
                 allocationFailed = true;

@@ -25,7 +25,7 @@ final class ShorelineRefinement {
             if (i % 256 == 0 && cancelled.getAsBoolean()) { throw new CancellationException("Shoreline sampling retired"); }
             samples.add(terrain.sample(source[i]));
         }
-        RiverAtlas channels = terrain.version() == 4 ? terrain.rivers().orElseThrow() : null;
+        RiverAtlas channels = terrain.version() >= 4 ? terrain.rivers().orElseThrow() : null;
         int passes = channels == null ? SHORE_PASSES : SHORE_PASSES + CHANNEL_BANK_PASSES;
         int firstNewVertex = 0;
         for (int pass = 0; pass < passes; pass++) {
@@ -45,7 +45,7 @@ final class ShorelineRefinement {
                     double meters = directions.get(a).distance(directions.get(b)) * ContinentalTerrain.RADIUS_METERS;
                     if (meters < 16 || meters > (sameCover ? MAX_CHANNEL_PROBE_METERS : 250_000)) { continue; }
                     if (pass >= SHORE_PASSES && (meters > MAX_BANK_EDGE_METERS
-                            || !samples.get(a).river() && !samples.get(b).river())) { continue; }
+                            || !samples.get(a).freshwater() && !samples.get(b).freshwater())) { continue; }
                     var first = directions.get(Math.min(a, b));
                     var second = directions.get(Math.max(a, b));
                     var middle = first.add(second).normalized();
@@ -65,7 +65,7 @@ final class ShorelineRefinement {
                         };
                         if (sameCover && !channels.mayContainChannel(point)) { continue; }
                         var observation = terrain.sample(point);
-                        if (sameCover && !observation.river()) { continue; }
+                        if (sameCover && !observation.freshwater()) { continue; }
                         midpoints.put(edge(a, b), directions.size());
                         directions.add(point);
                         samples.add(observation);

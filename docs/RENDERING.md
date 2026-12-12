@@ -44,8 +44,9 @@ count toward the selected-light limit.
 | Quality | Selected lights per frame | Contact-shadow samples per light |
 | --- | ---: | ---: |
 | low | 4 | 0 |
-| balanced (default) | 8 | 8 |
+| medium (default) | 8 | 8 |
 | high | 16 | 16 |
+| ultra | 16 | 16 |
 
 Up to 256 submissions are considered per frame. IDs are unique within the frame;
 first submission wins duplicate IDs. Directional sources rank first; local
@@ -70,7 +71,7 @@ renderer does not spawn worlds, mutate the catalog or unlock travel. The
 supermassive black hole remains a physical-scale local body. Unresolved stellar
 emission is a bounded representation, not every individual star in the galaxy.
 
-All nine galaxy bounds are considered. Low/balanced/high quality uses 12/20/28
+All nine galaxy bounds are considered. Low/Medium/High quality uses 12/20/28
 samples for an intersected disk and 10/14/18 for its nuclear population. Named
 regions are ranked by angular importance, faded at the selection boundary and
 limited to 12/18/24; intersected volumes use 12/18/24 samples. Remnant shells use
@@ -98,7 +99,7 @@ near; this is artistic radiative transfer, not a full physical light solver.
 Rocket cosmos and the automatic Overworld sky render into owned linear RGBA32F
 attachments. Scene, bloom and camera-meter storage retain both faint stellar radiance
 and the bright solar disc. Cloud transport targets remain RGBA16F. A soft-knee bright
-extract feeds a 4/5/6-level downsample/upsample pyramid at low/balanced/high quality.
+extract feeds a 4/5/6-level downsample/upsample pyramid at Low/Medium/High quality. Ultra retains the six-level optical filter.
 Composition applies exposure once, then a per-channel highlight shoulder and display
 conversion. Strong highlights can approach white. The foreground transport bridge
 uses the matching inverse for already shaded host display pixels; geographic

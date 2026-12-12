@@ -37,6 +37,9 @@ public record EarthChart(CubeFace face, int band, int terrainVersion) implements
     private static final List<EarthChart> FOURTH_GENERATION = ALL.stream()
             .map(value -> new EarthChart(value.face(), value.band(), 4)).toList();
 
+    private static final List<EarthChart> FIFTH_GENERATION = ALL.stream()
+            .map(value -> new EarthChart(value.face(), value.band(), 5)).toList();
+
     // Immutable identities only. Per-frame dimension lookup must not construct every possible chart and path.
     private static final List<Map<String, EarthChart>> DIMENSIONS = IntStream.rangeClosed(1, ContinentalTerrain.CURRENT_VERSION)
             .mapToObj(version -> Stream.of(CubeFace.values()).flatMap(face ->
@@ -50,7 +53,8 @@ public record EarthChart(CubeFace face, int band, int terrainVersion) implements
     public static List<EarthChart> all(int terrainVersion) {
         if (terrainVersion == ContinentalTerrain.VERSION) { return ALL; }
         ContinentalTerrain.requireVersion(terrainVersion);
-        return terrainVersion == 2 ? SECOND_GENERATION : terrainVersion == 3 ? THIRD_GENERATION : FOURTH_GENERATION;
+        return terrainVersion == 2 ? SECOND_GENERATION : terrainVersion == 3 ? THIRD_GENERATION
+                : terrainVersion == 4 ? FOURTH_GENERATION : FIFTH_GENERATION;
     }
 
     public EarthChart {

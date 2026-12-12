@@ -7,6 +7,8 @@ uniform int EarthEndpointCapture;
 uniform int EarthCoreNativeContext;
 float earthEndpointDepth = 0.0;
 uniform vec2 ScreenSize;
+uniform vec2 OrbitalScenePixels;
+#define ASTRA_ORBITAL_PIXELS (OrbitalScenePixels.x > 0.0 ? OrbitalScenePixels : ScreenSize)
 uniform float Time;
 uniform float Seed;
 uniform int GalaxyCount;
@@ -110,6 +112,7 @@ float fbm(vec3 p) {
 #define CLOUD_NOISE_EXTERNAL_SAMPLER
 #define CloudNoise EarthHeightTile0
 #moj_import <astraengine:cloud_density.glsl>
+#define ASTRA_ORBITAL_CLOUD_DETAIL
 #moj_import <astraengine:earth_clouds.glsl>
 #moj_import <astraengine:earth_orbital_cloud_reconstruct.glsl>
 #undef CloudNoise
@@ -720,7 +723,7 @@ vec3 body(vec3 color, vec3 ray, int index, float pixelAngle, inout float bloomWe
                     pixelAngle, cloudTransportValue);
             if (!reconstructedClouds) {
                 cloudTransportValue = earthCloudTransport(CloudPlanet.xyz, cloudRay, limitKm, pixelAngle,
-                        Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
+                        Detail >= 6 ? 48 : Detail >= 5 ? 32 : Detail >= 4 ? 24 : 16, cloudDistance);
             }
         }
     }
@@ -830,7 +833,7 @@ void main() {
     vec4 reconstructed = InverseViewProjection * vec4(clipPosition, 1.0, 1.0);
     vec3 ray = normalize(reconstructed.xyz / reconstructed.w);
     float pixelAngle = max(length(dFdx(ray)), length(dFdy(ray))) * 0.65;
-    pixelAngle = max(pixelAngle, 1.0 / max(ScreenSize.x, ScreenSize.y) * 0.25);
+    pixelAngle = max(pixelAngle, 1.0 / max(ASTRA_ORBITAL_PIXELS.x, ASTRA_ORBITAL_PIXELS.y) * 0.25);
     #ifdef ASTRA_CANONICAL_SOL
     vec3 sourceRay = ray;
     #else

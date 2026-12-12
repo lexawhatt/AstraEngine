@@ -80,6 +80,7 @@ final class EarthEndpointCloudPass implements AutoCloseable {
             program.safeGetUniform("CloudCalendar").set(calendarEarth ? 1 : 0);
             program.safeGetUniform("CloudSurfaceAngles").set(tilt, spin);
             program.safeGetUniform("ScreenSize").set((float) width, (float) height);
+            program.safeGetUniform("OrbitalScenePixels").set((float) width, (float) height);
             program.safeGetUniform("Detail").set(quality + 3);
             program.safeGetUniform("AtmosphereObserver").set((float) systemObserverKm.x(),
                     (float) systemObserverKm.y(), (float) systemObserverKm.z(), (float) radiusKm);

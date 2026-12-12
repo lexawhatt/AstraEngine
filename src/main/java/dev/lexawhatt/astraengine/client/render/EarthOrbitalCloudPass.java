@@ -66,6 +66,7 @@ final class EarthOrbitalCloudPass implements AutoCloseable {
             shader.safeGetUniform("InverseViewProjection").set(inverseViewProjection);
             shader.safeGetUniform("CloudSystemToBody").set(systemToBody);
             shader.safeGetUniform("ScreenSize").set((float) width, (float) height);
+            shader.safeGetUniform("OrbitalScenePixels").set((float) width, (float) height);
             shader.safeGetUniform("TransportSize").set((float) targetWidth, (float) targetHeight);
             shader.safeGetUniform("Detail").set(quality + 3);
             shader.safeGetUniform("CloudForegroundAir").set(foregroundAir ? 1 : 0);
