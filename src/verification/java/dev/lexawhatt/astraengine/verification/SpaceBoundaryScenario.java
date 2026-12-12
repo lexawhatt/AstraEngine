@@ -81,6 +81,7 @@ final class SpaceBoundaryScenario {
     private final StringBuilder frameTrace = new StringBuilder("route,frameMillis,dimensionChanged\n");
     private final List<Double> frameMillis = new ArrayList<>();
     private final Consumer<RenderFrameEvent.Post> renderedFrame = event -> recordFrame();
+    private final FlightFrameProfile profile;
     private long previousFrameTime;
     private ResourceKey<Level> previousDimension;
     private final BitSet dimensionChanges = new BitSet();
@@ -91,13 +92,15 @@ final class SpaceBoundaryScenario {
     private long lastSpaceAt;
 
     SpaceBoundaryScenario(boolean rotating) {
+        String phase = System.getProperty("astraengine.verify.phase", "");
+        profile = phase.equals("earth-space-profile-rotating") ? new FlightFrameProfile() : null;
         this.rotating = rotating;
         this.cases = rotating ? CASES.stream().filter(value -> value.name.equals("earth-lowland")
                 || value.name.equals("earth-ocean")).toList() : CASES;
         NeoForge.EVENT_BUS.addListener(handoffs);
         NeoForge.EVENT_BUS.addListener(renderedFrame);
         game.options.bobView().set(false);
-        if (System.getProperty("astraengine.verify.phase", "").equals("earth-space-uncapped-rotating")) {
+        if (profile != null || phase.equals("earth-space-uncapped-rotating")) {
             game.options.framerateLimit().set(260);
             game.options.enableVsync().set(false);
         }
@@ -276,6 +279,7 @@ final class SpaceBoundaryScenario {
         release(); NeoForge.EVENT_BUS.unregister(handoffs);
         NeoForge.EVENT_BUS.unregister(renderedFrame);
         var path = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(path);
+        if (profile != null) { profile.finish(path.resolve("flight.jfr")); }
         Files.writeString(path.resolve("frame-times.csv"), frameTrace, StandardOpenOption.CREATE_NEW);
         Files.writeString(path.resolve("space-boundaries.txt"), evidence, StandardOpenOption.CREATE_NEW);
         return true;
@@ -294,16 +298,20 @@ final class SpaceBoundaryScenario {
                 location.altitudeMeters() - game.player.getEyeHeight());
     }
     private void recordFrame() {
+        long endNanos = System.nanoTime();
+        var levelKey = game.level == null ? null : game.level.dimension();
+        if (profile != null) {
+            int frameIndex = monitoring && previousFrameTime != 0 ? frameMillis.size() : -1;
+            profile.endDraw(index, stage, frameIndex, !Objects.equals(levelKey, previousDimension), endNanos - previousFrameTime);
+        }
         if (!monitoring) { return; }
         if (game.screen instanceof ReceivingLevelScreen) { loadingFrames++; }
-        long now = System.nanoTime();
-        var dimension = game.level == null ? null : game.level.dimension();
         if (previousFrameTime != 0) {
-            if (!Objects.equals(dimension, previousDimension)) { dimensionChanges.set(frameMillis.size()); }
-            frameMillis.add((now - previousFrameTime) * 1e-6);
+            if (!Objects.equals(levelKey, previousDimension)) { dimensionChanges.set(frameMillis.size()); }
+            frameMillis.add((endNanos - previousFrameTime) * 1e-6);
         }
-        previousDimension = dimension;
-        previousFrameTime = now;
+        previousDimension = levelKey;
+        previousFrameTime = endNanos;
     }
 
     private void reportFrames(String label) {

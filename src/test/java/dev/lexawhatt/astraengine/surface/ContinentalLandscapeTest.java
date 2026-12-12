@@ -9,6 +9,49 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ContinentalLandscapeTest {
     @Test
+    void distantRiverStaysVisibleAcrossItsDryBanks() {
+        var terrain = new ContinentalTerrain(4, ContinentalTerrain.SEED);
+        var channel = terrain.rivers().orElseThrow().point(15, .5);
+        var address = GeographicPosition.fromBody(channel.multiply(EarthChart.RADIUS_METERS), EarthChart.RADIUS_METERS);
+        var chart = EarthChart.owner(address, 4).orElseThrow();
+        var channelCenter = chart.resolve(address).orElseThrow();
+        var mesh = ContinentalLandscape.bake(chart, channelCenter.x() + 15_000, channelCenter.z(), () -> false);
+        // Traverse the banks, then check a second reach where a new dry mesh diagonal crossed the channel.
+        record SamplePoint(int eastMeters, int southMeters, boolean water) {}
+        var points = java.util.List.of(new SamplePoint(-850, -448, false), new SamplePoint(-630, -448, true),
+                new SamplePoint(-530, -448, true), new SamplePoint(-435, -448, true),
+                new SamplePoint(-280, -448, false), new SamplePoint(700, 574, true));
+        for (var point : points) {
+            var direction = chart.normal(channelCenter.x() + point.eastMeters(), channelCenter.z() + point.southMeters());
+            var sample = terrain.sample(direction);
+            assertEquals(point.water(), EarthSurfacePalette.liquid(sample));
+            var projected = ContinentalLandscape.project(chart, mesh.centerX(), mesh.centerZ(), mesh.frame(),
+                    direction, sample.waterMeters());
+            assertEquals(point.water(), interpolatedWater(mesh, projected) >= .5);
+        }
+    }
+
+    private static double interpolatedWater(ContinentalLandscape mesh, SpaceVector point) {
+        for (int i = 0; i < mesh.indexCount(); i += 3) {
+            int a = mesh.vertexIndex(i), b = mesh.vertexIndex(i + 1), c = mesh.vertexIndex(i + 2);
+            var first = mesh.position(a);
+            var second = mesh.position(b);
+            var third = mesh.position(c);
+            double abX = second.x() - first.x(), abZ = second.z() - first.z();
+            double acX = third.x() - first.x(), acZ = third.z() - first.z();
+            double dx = point.x() - first.x(), dz = point.z() - first.z();
+            double area = abX * acZ - abZ * acX;
+            if (area == 0) { continue; }
+            double u = (dx * acZ - dz * acX) / area;
+            double v = (abX * dz - abZ * dx) / area;
+            if (u >= 0 && v >= 0 && u + v <= 1) {
+                return (mesh.liquid(a) ? 1 - u - v : 0) + (mesh.liquid(b) ? u : 0) + (mesh.liquid(c) ? v : 0);
+            }
+        }
+        throw new AssertionError("River transect fell outside the geographic mesh");
+    }
+
+    @Test
     void shoreMaterialsAndWaterDatumAgreeWithTheGeneratedSurface() {
         var shore = new GeographicPosition(.06042640098612123, 2.2251276299502054, 40);
         var chart = EarthChart.owner(shore, 2).orElseThrow();

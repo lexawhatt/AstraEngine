@@ -10,7 +10,11 @@ import java.util.function.BooleanSupplier;
 /** Bounded conforming edge bisection at wet/dry transitions; neighbors share every inserted vertex. */
 final class ShorelineRefinement {
     private static final int MAX_VERTICES = 60_000;
-    private static final double MAX_CHANNEL_PROBE_METERS = 2048;
+    private static final double MAX_CHANNEL_PROBE_METERS = 4096;
+    private static final int SHORE_PASSES = 4;
+    private static final int CHANNEL_BANK_PASSES = 2;
+    private static final double MAX_BANK_EDGE_METERS = 512;
+
     record Mesh(SpaceVector[] directions, ContinentalTerrain.Sample[] samples, int[] triangles) { }
     private ShorelineRefinement() { }
 
@@ -22,27 +26,41 @@ final class ShorelineRefinement {
             samples.add(terrain.sample(source[i]));
         }
         RiverAtlas channels = terrain.version() == 4 ? terrain.rivers().orElseThrow() : null;
-        for (int pass = 0; pass < 4; pass++) {
+        int passes = channels == null ? SHORE_PASSES : SHORE_PASSES + CHANNEL_BANK_PASSES;
+        int firstNewVertex = 0;
+        for (int pass = 0; pass < passes; pass++) {
             if (cancelled.getAsBoolean()) { throw new CancellationException("Shoreline refinement retired"); }
+            int previousSize = directions.size();
             var midpoints = new HashMap<Long, Integer>();
             for (int i = 0; i < indices.length; i += 3) {
                 if (i % 3072 == 0 && cancelled.getAsBoolean()) { throw new CancellationException("Shoreline retired"); }
                 for (int side = 0; side < 3; side++) {
                     int a = indices[i + side], b = indices[i + (side + 1) % 3];
                     boolean sameCover = samples.get(a).water() == samples.get(b).water();
-                    if (sameCover && (pass != 0 || channels == null || samples.get(a).water())) { continue; }
+                    // A split can introduce a new dry diagonal across the channel. Only new
+                    // edges need discovery on subsequent passes; unchanged dry edges were tested.
+                    if (sameCover && (channels == null || samples.get(a).water()
+                            || pass >= SHORE_PASSES || Math.max(a, b) < firstNewVertex)) { continue; }
                     if (directions.size() >= MAX_VERTICES || midpoints.containsKey(edge(a, b))) { continue; }
                     double meters = directions.get(a).distance(directions.get(b)) * ContinentalTerrain.RADIUS_METERS;
                     if (meters < 16 || meters > (sameCover ? MAX_CHANNEL_PROBE_METERS : 250_000)) { continue; }
+                    if (pass >= SHORE_PASSES && (meters > MAX_BANK_EDGE_METERS
+                            || !samples.get(a).river() && !samples.get(b).river())) { continue; }
                     var first = directions.get(Math.min(a, b));
                     var second = directions.get(Math.max(a, b));
                     var middle = first.add(second).normalized();
                     // Keep shared edges deterministic. An off-center channel can pass between dry
                     // banks and a dry midpoint. Only split it at a measured wet location.
-                    for (int probe = 0; probe < (sameCover ? 3 : 1); probe++) {
+                    int probes = 1;
+                    if (sameCover) { probes = meters > 256 ? 7 : 3; }
+                    for (int probe = 0; probe < probes; probe++) {
                         var point = switch (probe) {
                             case 1 -> first.add(middle).normalized();
                             case 2 -> second.add(middle).normalized();
+                            case 3, 4, 5, 6 -> {
+                                double fraction = (2 * (probe - 3) + 1) / 8.0;
+                                yield first.multiply(1 - fraction).add(second.multiply(fraction)).normalized();
+                            }
                             default -> middle;
                         };
                         if (sameCover && !channels.mayContainChannel(point)) { continue; }
@@ -55,6 +73,7 @@ final class ShorelineRefinement {
                     }
                 }
             }
+            firstNewVertex = previousSize;
             if (midpoints.isEmpty()) { break; }
             var result = new ArrayList<Integer>(indices.length + midpoints.size() * 6);
             for (int i = 0; i < indices.length; i += 3) {

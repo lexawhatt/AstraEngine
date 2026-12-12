@@ -33,11 +33,13 @@ repainted. This is bounded regional routing, not a fine-grained hydraulic erosio
 The unreleased v4 revision passes model checks over every regional branch and independent curve
 projection/bound tests. A fresh seven-view native check confirms the canonical river bed/water in actual
 chunks and the geographic layer ownership. Natural-river visual acceptance remains open: narrow channels
-can disappear between coarse mesh samples. On v4, the initial mesh checks dry edges between 16 and
-2,048 meters long for a routed channel at their midpoint and quarter points. A confirmed wet sample is shared by both
-triangles and participates in subsequent bank refinement. Off-center or sub-resolution channels
-can still disappear, and distant vegetation is represented only by its average
-material. A complete host verification batch for the final hydraulic revision is also pending.
+can disappear between coarse mesh samples. On v4, the initial mesh tests dry edges from 16 to 4,096 meters for a routed channel.
+It samples midpoints and quarter points, plus eighth points on edges longer than 256 meters.
+Adjacent triangles share each confirmed wet vertex. New dry diagonals are checked on the
+next shoreline pass. After the four shoreline passes, up to
+two additional passes refine mixed river-bank edges at most 512 meters long. The complete
+mesh retains its 60,000-vertex limit. Channels below the sampling resolution can still
+disappear. Distant vegetation uses its average material. A complete host verification batch for the final hydraulic revision is also pending.
 Broad warm arid regions remain actual desert terrain; they are distinct from the narrow low-elevation
 beach class and are not repainted for orbital presentation.
 
@@ -68,6 +70,14 @@ Distant terrain uses the native geographic landscape and bounded orbital caches.
 The former Distant Horizons generators, converter hooks and rendering adapters
 have been retired. Use a profile without DH for planetary worlds. Source samples
 and render caches do not grant block ownership or replace actual host collision.
+
+During a prepared client handoff, the destination receives observed block,
+biome and light data at their original section indices. The temporary packet
+encodes unobserved sections using the host's default section representation.
+Normal chunk packets subsequently replace the prepared data. The orbital edit
+atlas retains its texture when a completed transaction leaves the visible
+cells and body slots unchanged. Removing the last visible edit releases the
+texture and resets the height bounds.
 
 Saving an unchanged uniform section created by Astra generation reuses an exact host-codec NBT template for one of eight fixed vanilla materials. The same path applies to exact vanilla palettes loaded from disk in tall Earth/planetary chunks, after proving their current singleton membership under the host guard. Every save receives an independent copy. Mixed palettes, other materials, foreign container implementations and other encoding operations follow the normal host path. The bounded block templates retain no worlds, biomes, registries or mutable palettes.
 

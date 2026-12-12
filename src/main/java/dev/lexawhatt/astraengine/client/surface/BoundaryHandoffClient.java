@@ -1,6 +1,7 @@
 package dev.lexawhatt.astraengine.client.surface;
 
 import dev.lexawhatt.astraengine.network.BoundaryHandoffPayload;
+import dev.lexawhatt.astraengine.surface.EarthBoundarySection;
 import dev.lexawhatt.astraengine.surface.EarthBoundarySnapshot;
 import dev.lexawhatt.astraengine.surface.PlanetaryLevelView;
 import io.netty.buffer.Unpooled;
@@ -16,8 +17,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.DataLayer;
-import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -87,19 +89,24 @@ public final class BoundaryHandoffClient {
     }
 
     private void seed(ClientLevel level) {
-        var chunks = new LinkedHashMap<ChunkPos, LevelChunk>();
+        var chunks = new LinkedHashMap<ChunkPos, LevelChunkSection[]>();
         var biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
         var cache = level.getChunkSource();
+        int air = Block.getId(Blocks.AIR.defaultBlockState());
         cache.updateViewCenter((int) Math.floor(pending.feet().x()) >> 4, (int) Math.floor(pending.feet().z()) >> 4);
         for (var observed : snapshot.sections()) {
             if (!observed.chart().equals(pending.chart())) { continue; }
             var pos = observed.section();
-            var chunk = chunks.computeIfAbsent(new ChunkPos(pos.x(), pos.z()), key -> new LevelChunk(level, key));
-            var section = chunk.getSection(level.getSectionIndexFromSectionY(pos.y()));
+            var sections = chunks.computeIfAbsent(new ChunkPos(pos.x(), pos.z()),
+                    key -> new LevelChunkSection[level.getSectionsCount()]);
+            var section = new LevelChunkSection(biomes);
+            sections[level.getSectionIndexFromSectionY(pos.y())] = section;
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
-                        section.setBlockState(x, y, z, Block.stateById(observed.state((y * 16 + z) * 16 + x)), false);
+                        int state = observed.state((y * 16 + z) * 16 + x);
+                        // Fresh sections already contain ordinary air. Preserve every other registry state.
+                        if (state != air) { section.setBlockState(x, y, z, Block.stateById(state), false); }
                     }
                 }
             }
@@ -107,22 +114,36 @@ public final class BoundaryHandoffClient {
                     ((y & 3) * 4 + (z & 3)) * 4 + (x & 3))).orElseThrow(), null,
                     pos.minBlockX() >> 2, pos.minBlockY() >> 2, pos.minBlockZ() >> 2);
         }
+        // Serialize the host's pristine section once. Tall charts can have hundreds of
+        // unobserved sections per column, all identical in the temporary handoff packet.
+        var empty = new LevelChunkSection(biomes);
+        byte[] emptyBytes;
+        var template = new FriendlyByteBuf(Unpooled.buffer(empty.getSerializedSize()));
+        try {
+            empty.write(template);
+            emptyBytes = new byte[template.readableBytes()];
+            template.readBytes(emptyBytes);
+        } finally { template.release(); }
         for (var entry : chunks.entrySet()) {
             var buffer = new FriendlyByteBuf(Unpooled.buffer());
             try {
-                for (var section : entry.getValue().getSections()) { section.write(buffer); }
+                for (var section : entry.getValue()) {
+                    if (section == null) { buffer.writeBytes(emptyBytes); }
+                    else { section.write(buffer); }
+                }
                 cache.replaceWithPacketData(entry.getKey().x, entry.getKey().z, buffer, new CompoundTag(), ignored -> {});
             } finally { buffer.release(); }
         }
         for (var observed : snapshot.sections()) {
             if (!observed.chart().equals(pending.chart())) { continue; }
-            var sky = new DataLayer(); var block = new DataLayer();
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++) {
-                        int light = observed.light((y * 16 + z) * 16 + x);
-                        sky.set(x, y, z, light >> 4); block.set(x, y, z, light & 15);
-                    }
+            int firstLight = observed.light(0);
+            var sky = new DataLayer(firstLight >> 4);
+            var block = new DataLayer(firstLight & 15);
+            for (int i = 1; i < EarthBoundarySection.CELL_COUNT; i++) {
+                int light = observed.light(i);
+                if (light != firstLight) {
+                    sky.set(i & 15, i >> 8, i >> 4 & 15, light >> 4);
+                    block.set(i & 15, i >> 8, i >> 4 & 15, light & 15);
                 }
             }
             SectionPos pos = observed.section();

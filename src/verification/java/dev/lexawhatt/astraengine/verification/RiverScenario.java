@@ -3,6 +3,8 @@ package dev.lexawhatt.astraengine.verification;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.lexawhatt.astraengine.cosmos.SpaceVector;
 import dev.lexawhatt.astraengine.server.EarthWorlds;
+import dev.lexawhatt.astraengine.server.PlanetSurfaceWorlds;
+import dev.lexawhatt.astraengine.surface.ContinentalLandscape;
 import dev.lexawhatt.astraengine.surface.ContinentalTerrain;
 import dev.lexawhatt.astraengine.surface.CubeFace;
 import dev.lexawhatt.astraengine.surface.EarthChart;
@@ -22,9 +24,10 @@ import net.minecraft.world.level.GameRules;
 final class RiverScenario {
     private record View(String name, GeographicPosition observer, float yaw, float pitch) { }
     private final Minecraft game = Minecraft.getInstance();
-    private final ContinentalTerrain terrain = new ContinentalTerrain(3, ContinentalTerrain.SEED);
+    private final boolean distant = "earth-rivers-distant".equals(System.getProperty("astraengine.verify.phase"));
+    private final ContinentalTerrain terrain = new ContinentalTerrain(distant ? 4 : 3, ContinentalTerrain.SEED);
     private final List<View> views = new ArrayList<>();
-    private final StringBuilder evidence = new StringBuilder("Routed v3 geography / native usual mod pack\n");
+    private final StringBuilder evidence = new StringBuilder("River views, terrain version ").append(terrain.version()).append('\n');
     private CompletableFuture<?> pending = CompletableFuture.completedFuture(null);
     private int step, ticks, index;
 
@@ -36,6 +39,19 @@ final class RiverScenario {
         game.options.hideGui = true;
         game.options.bobView().set(false);
         var atlas = terrain.rivers().orElseThrow();
+        if (distant) {
+            var center = atlas.point(15, .5);
+            double surface = terrain.sample(center).waterMeters();
+            var address = address(center, surface);
+            var chart = EarthChart.owner(address, terrain.version()).orElseThrow();
+            var target = chart.resolve(address).orElseThrow();
+            for (int offset : new int[]{5000, 10000, 15000}) {
+                double elevation = offset * .65;
+                var observer = address(chart.normal(target.x() + offset, target.z()), surface + elevation);
+                views.add(new View("channel-15-" + offset, observer, 90, (float) Math.toDegrees(Math.atan2(elevation, offset))));
+            }
+            return;
+        }
         int channel = -1, mouth = -1;
         double score = 0;
         for (int cell = 0; cell < atlas.cellCount(); cell++) {
@@ -111,7 +127,7 @@ final class RiverScenario {
                 return true;
             }
             var view = views.get(index);
-            var chart = EarthChart.owner(view.observer(), 3).orElseThrow();
+            var chart = EarthChart.owner(view.observer(), terrain.version()).orElseThrow();
             var point = chart.resolve(view.observer()).orElseThrow();
             var server = game.getSingleplayerServer();
             var playerId = game.player.getUUID();
@@ -122,13 +138,28 @@ final class RiverScenario {
                 rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, server);
                 server.overworld().setDayTime(6000 - Math.round(view.observer().longitudeRadians() / (2 * Math.PI) * 24000));
                 server.overworld().setWeatherParameters(100000, 0, false, false);
-                player.teleportTo(server.getLevel(EarthWorlds.dimension(chart)), point.x(), point.y(), point.z(), view.yaw(), view.pitch());
+                var destination = distant ? PlanetSurfaceWorlds.ensure(server, chart) : server.getLevel(EarthWorlds.dimension(chart));
+                player.teleportTo(destination, point.x(), point.y(), point.z(), view.yaw(), view.pitch());
                 player.getAbilities().flying = true; player.onUpdateAbilities();
             });
             ticks = 0; step = 2; return false;
         }
         if (++ticks < 220 || !game.level.hasChunkAt(game.player.blockPosition())) { return false; }
         var view = views.get(index);
+        if (distant) {
+            var renderer = field(game.level.effects(), "renderer");
+            var owner = field(renderer, "landscape");
+            var mesh = (ContinentalLandscape) field(owner, "mesh");
+            var camera = game.gameRenderer.getMainCamera().getPosition();
+            if (mesh == null || field(owner, "frameDepth") == null
+                    || Math.hypot(mesh.centerX() - camera.x, mesh.centerZ() - camera.z) > 128) {
+                require(ticks < 1800, "Distant river view did not install geographic terrain");
+                return false;
+            }
+            require(mesh.chart() instanceof EarthChart chart && chart.terrainVersion() == terrain.version(),
+                    "Distant river view used a different saved terrain version");
+            evidence.append("geographicVertices=").append(mesh.vertexCount()).append('\n');
+        }
         var folder = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(folder);
         try (NativeImage image = Screenshot.takeScreenshot(game.getMainRenderTarget())) {
             image.writeToFile(folder.resolve(view.name() + ".png"));
@@ -139,6 +170,12 @@ final class RiverScenario {
                 .append(" camera=").append(game.gameRenderer.getMainCamera().getPosition()).append('\n');
         index++; step = 1; ticks = 0;
         return false;
+    }
+
+    private static Object field(Object owner, String name) throws ReflectiveOperationException {
+        var field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
     }
 
     private static GeographicPosition address(SpaceVector normal, double altitude) {

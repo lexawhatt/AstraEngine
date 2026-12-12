@@ -7,6 +7,7 @@ import dev.lexawhatt.astraengine.surface.orbit.OrbitalHash;
 import dev.lexawhatt.astraengine.surface.orbit.OrbitalPatch;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,9 @@ public final class OrbitalEditAtlas implements AutoCloseable {
     private long revision = -1;
     private String system = "";
     private List<String> bodies = List.of();
-    private int count;
+    // Contents are keyed in shader body-slot order. Different transport revisions or
+    // reordered unrelated bodies can still yield exactly the same sampled atlas.
+    private Map<Key, List<OrbitalPatch.Cell>> installedCells = Map.of();
     private int probes;
     private float[] heightBounds = new float[24];
 
@@ -44,7 +47,7 @@ public final class OrbitalEditAtlas implements AutoCloseable {
             upload(systemId, bodyIds);
             revision = source.revision(); system = systemId; bodies = List.copyOf(bodyIds);
         }
-        shader.safeGetUniform("OrbitalEditsReady").set(texture == 0 || count == 0 ? 0 : 1);
+        shader.safeGetUniform("OrbitalEditsReady").set(texture == 0 ? 0 : 1);
         shader.safeGetUniform("OrbitalEditsProbes").set(Math.max(1, probes));
         // Atlas pixels and metadata publish together only after a successful replacement upload.
         // Every uploaded empty cell starts at height zero: blurred empty-to-observed cells must include zero too.
@@ -58,7 +61,7 @@ public final class OrbitalEditAtlas implements AutoCloseable {
     private void upload(String systemId, List<String> bodyIds) {
         var merged = new HashMap<Key, List<OrbitalPatch.Cell>>();
         for (var patch : source.patches()) {
-            if (!patch.surface().systemId().equals(systemId)) { continue; }
+            if (!patch.surface().systemId().equals(systemId) || !patch.visible()) { continue; }
             int body = bodyIds.indexOf(patch.surface().bodyId()); if (body < 0 || body >= 12) { continue; }
             int marker = OrbitalHash.marker(body, patch.surface().face().ordinal(), patch.level());
             var key = new Key(marker, patch.x(), patch.z());
@@ -70,6 +73,17 @@ public final class OrbitalEditAtlas implements AutoCloseable {
                     cells.set(i, value);
                 }
             }
+        }
+        // A complete empty transaction has exact zero height bounds. The shader's readiness
+        // flag bypasses lookup, so it needs no hash table or backing texture.
+        if (installedCells.equals(merged)) { return; }
+        if (merged.isEmpty()) {
+            if (texture != 0) { TextureUtil.releaseTextureId(texture); }
+            texture = 0;
+            installedCells = Map.of();
+            probes = 0;
+            Arrays.fill(heightBounds, 0f);
+            return;
         }
         int[] occupied = new int[OrbitalHash.SLOTS];
         FloatBuffer data = MemoryUtil.memCallocFloat(OrbitalHash.SLOTS * ROWS * 4);
@@ -98,7 +112,7 @@ public final class OrbitalEditAtlas implements AutoCloseable {
             int replacement = uploadTexture(data);
             int old = texture;
             texture = replacement;
-            count = merged.size(); probes = replacementProbes; heightBounds = replacementBounds;
+            installedCells = merged; probes = replacementProbes; heightBounds = replacementBounds;
             if (old != 0) { TextureUtil.releaseTextureId(old); }
         } finally { MemoryUtil.memFree(data); }
     }
@@ -142,7 +156,7 @@ public final class OrbitalEditAtlas implements AutoCloseable {
     @Override public void close() {
         RenderSystem.assertOnRenderThread();
         if (texture != 0) { TextureUtil.releaseTextureId(texture); texture = 0; }
-        revision = -1; count = 0; probes = 0; heightBounds = new float[24]; system = ""; bodies = List.of();
+        revision = -1; installedCells = Map.of(); probes = 0; heightBounds = new float[24]; system = ""; bodies = List.of();
     }
     private record Key(int marker, int x, int z) { }
 }

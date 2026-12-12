@@ -234,7 +234,8 @@ final class EarthLayerDiagnosisScenario {
         var mesh = (ContinentalLandscape) field(landscape(), "mesh");
         var edits = field(field(controller, "renderer"), "orbitalEdits");
         var source = (dev.lexawhatt.astraengine.client.surface.orbit.OrbitalSummaryClient) field(edits, "source");
-        evidence.append("ObservedAtlas pages=").append(field(edits, "count")).append(" texture=")
+        var installed = (java.util.Map<?, ?>) field(edits, "installedCells");
+        evidence.append("ObservedAtlas pages=").append(installed.size()).append(" texture=")
                 .append(field(edits, "texture")).append(" sourcePatches=").append(source == null ? 0 : source.patches().size()).append('\n');
         evidence.append(prefix).append(" dimension=").append(game.level.dimension().location())
                 .append(" geographic=").append(chart.geographic(new dev.lexawhatt.astraengine.cosmos.SpaceVector(

@@ -8,6 +8,8 @@ import dev.lexawhatt.astraengine.client.surface.orbit.OrbitalSummaryClient;
 import dev.lexawhatt.astraengine.cosmos.CosmosGenerator;
 import dev.lexawhatt.astraengine.cosmos.FlightOrientation;
 import dev.lexawhatt.astraengine.cosmos.SpaceVector;
+import dev.lexawhatt.astraengine.network.OrbitalSummaryPayload;
+import dev.lexawhatt.astraengine.network.OrbitalSummaryReceivedEvent;
 import dev.lexawhatt.astraengine.server.RocketService;
 import dev.lexawhatt.astraengine.server.SkyState;
 import dev.lexawhatt.astraengine.server.orbit.OrbitalSummaryIndex;
@@ -16,15 +18,20 @@ import dev.lexawhatt.astraengine.surface.EarthChart;
 import dev.lexawhatt.astraengine.surface.EarthEphemeris;
 import dev.lexawhatt.astraengine.surface.PlanetaryFrame;
 import dev.lexawhatt.astraengine.surface.SurfaceHeightTile;
+import dev.lexawhatt.astraengine.surface.orbit.OrbitalPatch;
+import dev.lexawhatt.astraengine.surface.orbit.OrbitalSurface;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.GameRules;
@@ -70,6 +77,8 @@ final class OrbitalEditsScenario {
 
     OrbitalEditsScenario(String phase) {
         restart = phase.endsWith("-restart");
+        // The landmark test compares the underlying material and emitted light at the same pose.
+        game.options.cloudStatus().set(CloudStatus.OFF);
         game.options.hideGui = true; game.options.fov().set(30);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, camera);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, render);
@@ -88,6 +97,8 @@ final class OrbitalEditsScenario {
         if (step == 1) {
             if (!(game.screen instanceof CosmosMapScreen map)) { return false; }
             renderer = (CosmosRenderer) field(map.controller(), "renderer"); map.onClose();
+            checkAtlasReplacement((ShaderInstance) field(renderer, "fullShader"));
+            evidence.append("identicalAtlasReused=true removedAtlasReleased=true\n");
             var atlas = typedField(renderer, OrbitalEditAtlas.class);
             summaries = typedField(atlas, OrbitalSummaryClient.class);
             require(summaries != null, "Renderer has no connection-owned orbital data");
@@ -299,6 +310,34 @@ final class OrbitalEditsScenario {
         }
         require(GL11.glGetError() == GL11.GL_NO_ERROR, "Orbital edit frame left a GL error");
     }
+    private static void checkAtlasReplacement(ShaderInstance program) throws Exception {
+        var source = new OrbitalSummaryClient();
+        var surface = new OrbitalSurface("sol", "earth", "astraengine_verify:atlas", LANDMARK_CHART.face(),
+                EarthChart.RADIUS_METERS, 0);
+        var cells = Collections.nCopies(16, new OrbitalPatch.Cell(800, 0xff4422, .5f, 1));
+        var empty = Collections.nCopies(16, OrbitalPatch.Cell.EMPTY);
+        try (var atlas = new OrbitalEditAtlas()) {
+            atlas.setSource(source);
+            int previous = 0;
+            for (int revision = 1; revision <= 4; revision++) {
+                var patch = new OrbitalPatch(surface, 0, 0, 0, revision, revision == 4 ? empty : cells);
+                source.receive(new OrbitalSummaryReceivedEvent(new OrbitalSummaryPayload(revision, true, true, List.of(patch))));
+                atlas.bind(program, "sol", revision == 1 ? List.of("earth", "mars")
+                        : revision == 2 ? List.of("earth", "moon") : List.of("moon", "earth"));
+                int texture = (int) field(atlas, "texture");
+                if (revision == 1) { require(texture != 0 && GL11.glIsTexture(texture), "Missing observed atlas"); }
+                if (revision == 2) { require(texture == previous, "Equivalent atlas uploaded again"); }
+                if (revision == 3) { require(texture != previous && texture != 0, "Body slot change retained obsolete atlas"); }
+                if (revision == 4) {
+                    require(texture == 0 && !GL11.glIsTexture(previous), "Empty transaction retained GPU storage");
+                    var bounds = (float[]) field(atlas, "heightBounds");
+                    for (float value : bounds) { require(value == 0, "Empty atlas retained a height bound"); }
+                }
+                previous = texture;
+            }
+        }
+    }
+
     private static Object field(Object instance, String name) throws Exception {
         Field field = instance.getClass().getDeclaredField(name); field.setAccessible(true); return field.get(instance);
     }

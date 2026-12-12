@@ -41,6 +41,7 @@ directory when the scenario captures them.
 | Surface entry | `earth-space-boundaries`, `earth-space-rotating`, `earth-space-pack` (independent) | Free crossing, rotation and active-pack composition respectively |
 | Earth block operations | `earth-interactions`, `earth-interactions-restart` | Real neighboring blocks and persistence |
 | Solid bodies | `solid-planets-create`, `solid-planets-restart` | Independent Moon and Europa terrain and inventories |
+| Distant rivers | `earth-rivers-distant` | Native v4 channel views at 5, 10 and 15 km mesh-anchor offsets |
 | Collision | `earth-platform-collision` | Platform collision below an altitude seam during inspection and ordinary gravity |
 | Local lighting | `lighting` | Profile rejection, light budgets, reload, resize and graphics-mode changes |
 | Scene authoring | `editor`, `editor-restart` | Draft editing, GLSL compilation and saved presets |
@@ -55,6 +56,7 @@ directory when the scenario captures them.
 | Lunar and pulsar visuals | `lunar-pulsar` | Controlled lunar phases, beam angles and bloom comparisons |
 | Solar event | `solar`, `solar-restart` | Overworld rendering and persistent evolution |
 | Ship rendering | `ship-visual` | Consumer geometry, preview picking, depth and reload |
+| Orbital surface edits | `earth-orbital-edits-create`, `earth-orbital-edits-restart` | Saved landmark color and emission on a clear line of sight, atlas reuse, removal and reload |
 | Camera | `camera`, `camera-restart` | Free-camera and HDR behavior |
 | Solar audio | `audio` | Playback requests, single impact and voice cleanup |
 | Iris | `render-compat` | Active-pack ownership, toggles, shadow isolation and preview depth |
@@ -64,6 +66,21 @@ Select `-PverifyGraphics=fabulous` for a Fabulous run or
 `-PverifyHeap=12G` to override the default 4 GiB fixture heap. Pack-dependent
 phases require the optional mods and pack in their own test profile. Follow the
 [compatibility setup](COMPATIBILITY.md#reproduce-the-native-scenario).
+
+### Earth flight frame profile
+
+`earth-space-profile-rotating` runs the same two rotating Earth crossings as
+`earth-space-uncapped-rotating`. Both select a 260 FPS limit and disable VSync
+in the fixture. The profiling phase additionally writes `evidence/flight.jfr`.
+`astra.FlightFrame` records the end-to-end frame interval, client render callback
+duration and dimension changes. `astra.FlightGpuSpan` records the elapsed GPU
+timestamp interval between render callbacks. Match the records by body, stage
+and frame index. Body 0 is the lowland route and body 1 is the ocean route.
+Stage 6 is ascent and stage 9 is return. The GPU interval can include idle time
+between submitted commands. Queries are read only when available. A missing GPU record
+means no timing was collected for that frame. JVM execution samples and GC
+pause events share the recording clock. Run the uncapped phase separately for
+frame pacing without instrumentation.
 
 ## Interpretation
 
