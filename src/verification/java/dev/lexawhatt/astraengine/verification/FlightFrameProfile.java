@@ -28,6 +28,10 @@ final class FlightFrameProfile {
         recording.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(5));
         recording.enable("jdk.NativeMethodSample").withPeriod(Duration.ofMillis(5));
         recording.enable("jdk.GCPhasePause");
+        recording.enable("jdk.ObjectAllocationSample").with("throttle", "150/s");
+        recording.enable("minecraft.ChunkGeneration");
+        recording.enable("minecraft.ChunkRegionRead");
+        recording.enable("minecraft.ChunkRegionWrite");
         recording.enable(Frame.class);
         recording.enable(GpuSpan.class);
         recording.start();

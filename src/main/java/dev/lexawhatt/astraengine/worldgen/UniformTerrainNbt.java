@@ -3,6 +3,7 @@ package dev.lexawhatt.astraengine.worldgen;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -17,7 +18,7 @@ public final class UniformTerrainNbt {
     private static final Set<BlockState> MATERIALS = Set.of(Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState(),
             Blocks.WATER.defaultBlockState(), Blocks.PACKED_ICE.defaultBlockState(), Blocks.SNOW_BLOCK.defaultBlockState(),
             Blocks.SAND.defaultBlockState(), Blocks.GRAVEL.defaultBlockState(), Blocks.DIRT.defaultBlockState());
-    private static final ConcurrentHashMap<BlockState, Tag> PALETTES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<BlockState, Supplier<Tag>> PALETTES = new ConcurrentHashMap<>();
 
     private UniformTerrainNbt() { }
 
@@ -59,8 +60,9 @@ public final class UniformTerrainNbt {
             Function<PalettedContainer<BlockState>, Tag> hostEncoder) {
         if (!MATERIALS.contains(material) || states.maybeHas(value -> value != material)) { return null; }
         // Encode a separate constant palette: the host codec acquires its own container's guard.
-        var encoded = PALETTES.computeIfAbsent(material, value -> hostEncoder.apply(new PalettedContainer<>(
-                Block.BLOCK_STATE_REGISTRY, value, PalettedContainer.Strategy.SECTION_STATES)).copy());
-        return encoded.copy();
+        var encoded = PALETTES.computeIfAbsent(material, value -> UniformPaletteNbt.template(
+                hostEncoder.apply(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, value,
+                        PalettedContainer.Strategy.SECTION_STATES))));
+        return encoded.get();
     }
 }

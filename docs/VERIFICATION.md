@@ -79,8 +79,18 @@ and frame index. Body 0 is the lowland route and body 1 is the ocean route.
 Stage 6 is ascent and stage 9 is return. The GPU interval can include idle time
 between submitted commands. Queries are read only when available. A missing GPU record
 means no timing was collected for that frame. JVM execution samples and GC
-pause events share the recording clock. Run the uncapped phase separately for
-frame pacing without instrumentation.
+pause events share the recording clock. The profile also records weighted JVM
+allocation samples, chunk generation stages and region-file reads and writes.
+Concurrent chunk events describe worker activity. Their durations can overlap.
+
+To compare the same route after saving, run the first phase to completion and
+append `-restart` to its phase name on the next launch. Use the same
+`verifyDirectory`, heap, mod set and graphics settings. The restart requires
+the first phase's completion marker and world. It writes its measurements and
+screenshots under `evidence/revisit/`. Run the uncapped pair in its own
+directory for frame pacing without profiling overhead. For the 30-45 FPS
+flight target, report the shares of frames exceeding 33.33 and 22.22 ms,
+p95, p99 and the longest frame for each measured route.
 
 ## Interpretation
 

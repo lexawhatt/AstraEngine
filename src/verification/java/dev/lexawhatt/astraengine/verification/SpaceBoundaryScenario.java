@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.lexawhatt.astraengine.client.flight.CosmosMapScreen;
 import dev.lexawhatt.astraengine.client.flight.FlightCamera;
 import dev.lexawhatt.astraengine.client.flight.RocketController;
+import dev.lexawhatt.astraengine.cosmos.FlightOrientation;
 import dev.lexawhatt.astraengine.cosmos.SpaceVector;
 import dev.lexawhatt.astraengine.network.SpaceBoundaryHandoffPayload;
 import dev.lexawhatt.astraengine.network.SpaceBoundaryHandoffReceivedEvent;
@@ -19,6 +20,7 @@ import dev.lexawhatt.astraengine.surface.PlanetChart;
 import dev.lexawhatt.astraengine.surface.SolidPlanetProfile;
 import dev.lexawhatt.astraengine.surface.SurfaceDefinition;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -91,16 +93,34 @@ final class SpaceBoundaryScenario {
     private GeographicPosition lastSpaceAddress;
     private long lastSpaceAt;
 
-    SpaceBoundaryScenario(boolean rotating) {
-        String phase = System.getProperty("astraengine.verify.phase", "");
+    static boolean isRevisit(String phase) {
+        return phase.equals("earth-space-profile-rotating-restart")
+                || phase.equals("earth-space-uncapped-rotating-restart");
+    }
+
+    static void requireFirstFlight(Path directory, String phase) {
+        String first = phase.substring(0, phase.length() - "-restart".length());
+        require(Files.isRegularFile(directory.resolve("verified-" + first + ".txt"))
+                        && Files.isRegularFile(directory.resolve("saves/first-slice/level.dat")),
+                "Earth revisit requires the completed first flight and its saved fixture");
+    }
+
+    private final Path evidenceDirectory;
+    private final boolean measurePacing;
+
+    SpaceBoundaryScenario(String requestedPhase) {
+        boolean revisit = isRevisit(requestedPhase);
+        String phase = revisit ? requestedPhase.substring(0, requestedPhase.length() - "-restart".length()) : requestedPhase;
+        evidenceDirectory = game.gameDirectory.toPath().resolve(revisit ? "evidence/revisit" : "evidence");
         profile = phase.equals("earth-space-profile-rotating") ? new FlightFrameProfile() : null;
-        this.rotating = rotating;
+        this.rotating = phase.endsWith("rotating");
         this.cases = rotating ? CASES.stream().filter(value -> value.name.equals("earth-lowland")
                 || value.name.equals("earth-ocean")).toList() : CASES;
         NeoForge.EVENT_BUS.addListener(handoffs);
         NeoForge.EVENT_BUS.addListener(renderedFrame);
         game.options.bobView().set(false);
-        if (profile != null || phase.equals("earth-space-uncapped-rotating")) {
+        measurePacing = profile != null || phase.equals("earth-space-uncapped-rotating");
+        if (measurePacing) {
             game.options.framerateLimit().set(260);
             game.options.enableVsync().set(false);
         }
@@ -184,7 +204,22 @@ final class SpaceBoundaryScenario {
             controller.setSpeed(current.fullAscent ? 2560 : 160);
             speedRequestedAt = System.nanoTime();
             var field = RocketController.class.getDeclaredField("flightCamera"); field.setAccessible(true);
-            ((FlightCamera) field.get(controller)).update(0, 0, 37, .016, 0);
+            var camera = (FlightCamera) field.get(controller);
+            if (measurePacing) {
+                // Stage both launches in the same local direction, independent of the saved solar angle.
+                // Use the last drawn ground frame, which owns the camera's current basis between draws.
+                var drawn = RocketController.class.getDeclaredField("previousGroundFrame");
+                drawn.setAccessible(true);
+                var ground = (BodyFixedFrame) drawn.get(controller);
+                if (ground == null) { return false; }
+                var feet = source.resolve(start).orElseThrow();
+                var tangent = source.tangentFrame(feet.x(), feet.z(), start.altitudeMeters());
+                var radial = ground.toSystemOrientation(tangent.toBodyOrientation(FlightOrientation.fromAngles(0, -90, 0)));
+                evidence.append(current.name).append(" initialForwardDot=").append(controller.orientation().forward()
+                        .dot(radial.forward())).append('\n');
+                camera.reset(radial);
+            }
+            camera.update(0, 0, 37, .016, 0);
             shot("ground"); next(); return false;
         }
         if (stage == 5) {
@@ -217,7 +252,7 @@ final class SpaceBoundaryScenario {
             require(address.altitudeMeters() >= 99_999 && address.altitudeMeters() < 100_500,
                     "Ascent used the wrong altitude: " + address.altitudeMeters());
             require(maximumGroundDrift < 20 && (rotating || start.normal().distance(address.normal()) * source.radiusMeters() < 20),
-                    "Ascent lost its geographic address");
+                    "Ascent lost its geographic address, maximum ground drift in meters: " + maximumGroundDrift);
             require(minimumHeadingDot > .99 && minimumUpDot > .99, "Ascent snapped the full view: "
                     + minimumHeadingDot + "/" + minimumUpDot);
             evidence.append(current.name).append(" ascentStart=").append(start.altitudeMeters())
@@ -278,10 +313,10 @@ final class SpaceBoundaryScenario {
         if (++index < cases.size()) { stage = 2; ticks = 0; since = System.nanoTime(); return false; }
         release(); NeoForge.EVENT_BUS.unregister(handoffs);
         NeoForge.EVENT_BUS.unregister(renderedFrame);
-        var path = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(path);
-        if (profile != null) { profile.finish(path.resolve("flight.jfr")); }
-        Files.writeString(path.resolve("frame-times.csv"), frameTrace, StandardOpenOption.CREATE_NEW);
-        Files.writeString(path.resolve("space-boundaries.txt"), evidence, StandardOpenOption.CREATE_NEW);
+        Files.createDirectories(evidenceDirectory);
+        if (profile != null) { profile.finish(evidenceDirectory.resolve("flight.jfr")); }
+        Files.writeString(evidenceDirectory.resolve("frame-times.csv"), frameTrace, StandardOpenOption.CREATE_NEW);
+        Files.writeString(evidenceDirectory.resolve("space-boundaries.txt"), evidence, StandardOpenOption.CREATE_NEW);
         return true;
     }
 
@@ -363,9 +398,9 @@ final class SpaceBoundaryScenario {
         require(GL11.glGetError() == GL11.GL_NO_ERROR, "GL error during the free boundary journey");
     }
     private void shot(String label) throws Exception {
-        var path = game.gameDirectory.toPath().resolve("evidence"); Files.createDirectories(path);
+        Files.createDirectories(evidenceDirectory);
         try (var image = net.minecraft.client.Screenshot.takeScreenshot(game.getMainRenderTarget())) {
-            image.writeToFile(path.resolve(cases.get(index).name + "-" + label + ".png"));
+            image.writeToFile(evidenceDirectory.resolve(cases.get(index).name + "-" + label + ".png"));
         }
     }
     private void next() { stage++; ticks = 0; since = System.nanoTime(); }

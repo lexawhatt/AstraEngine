@@ -128,8 +128,14 @@ public final class EarthChunkGenerator extends ChunkGenerator {
     @Override
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState random,
             StructureManager structures, ChunkAccess chunk) {
-        return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("astra_earth_terrain",
-                () -> columns.fill(chunk)), Util.backgroundExecutor());
+        return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("astra_earth_terrain", () -> {
+            if (chart.band() <= EarthChart.PRESET_MAX_BAND) { return columns.fill(chunk); }
+            // Upper bands have no terrain columns. Keep the host sections and initialize
+            // the same two worldgen heightmaps as the ordinary noise pass.
+            chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
+            chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+            return chunk;
+        }), Util.backgroundExecutor());
     }
 
     @Override
@@ -143,7 +149,7 @@ public final class EarthChunkGenerator extends ChunkGenerator {
     }
 
     private TerrainColumns.Column column(int x, int z) {
-        if (chart.band() > 3 || Math.abs(x + .5) > EarthChart.RADIUS_METERS || Math.abs(z + .5) > EarthChart.RADIUS_METERS) { return null; }
+        if (chart.band() > EarthChart.PRESET_MAX_BAND || Math.abs(x + .5) > EarthChart.RADIUS_METERS || Math.abs(z + .5) > EarthChart.RADIUS_METERS) { return null; }
         var sample = terrain.sample(chart.normal(x + .5, z + .5));
         int firstAir = (int) Math.floor(sample.heightMeters()) - chart.altitudeOriginMeters();
         BlockState surface;
@@ -168,7 +174,7 @@ public final class EarthChunkGenerator extends ChunkGenerator {
     @Override public void buildSurface(WorldGenRegion level, StructureManager structures, RandomState random, ChunkAccess chunk) {}
     @Override public void applyCarvers(WorldGenRegion level, long seed, RandomState random, BiomeManager biomes,
             StructureManager structures, ChunkAccess chunk, GenerationStep.Carving step) {
-        if (chart.band() <= 3 && step == GenerationStep.Carving.AIR) { EarthCaveCarver.carve(chunk, chart, terrain, caves); }
+        if (chart.band() <= EarthChart.PRESET_MAX_BAND && step == GenerationStep.Carving.AIR) { EarthCaveCarver.carve(chunk, chart, terrain, caves); }
     }
     @Override public void spawnOriginalMobs(WorldGenRegion level) {}
 

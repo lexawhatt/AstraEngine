@@ -190,7 +190,7 @@ public final class ClientScenario {
                     && (phase.equals("cosmos-restart") || phase.equals("solar-restart") || phase.equals("camera-restart")
                             || phase.equals("celestial-api-restart") || phase.equals("galactic-restart") || phase.equals("atlas-restart")
                             || phase.equals("seasonal-restart") || phase.equals("surface-restart") || phase.equals("surface-recover")
-                            || phase.equals("surface-upgrade") || phase.equals("surface-frames-restart")
+                            || SpaceBoundaryScenario.isRevisit(phase) || phase.equals("surface-upgrade") || phase.equals("surface-frames-restart")
                             || phase.equals("horizon-restart") || phase.equals("continental-restart") || (phase.equals("earth-generation-restart") || phase.equals("earth-travel-restart"))
                             || phase.equals("earth-journey-restart") || phase.equals("earth-two-player-host-restart") || phase.equals("earth-interactions-restart") || phase.equals("earth-orbital-edits-restart") || phase.equals("solid-planets-restart") || phase.equals("terrain-restart") || phase.equals("pulsar-restart"))
                     && minecraft.player == null && minecraft.getOverlay() == null
@@ -200,6 +200,8 @@ public final class ClientScenario {
                 Path fixture = minecraft.gameDirectory.toPath();
                 if (phase.equals("surface-upgrade")) {
                     SurfaceScenario.upgradeManifest(fixture);
+                } else if (SpaceBoundaryScenario.isRevisit(phase)) {
+                    SpaceBoundaryScenario.requireFirstFlight(fixture, phase);
 
                 } else {
                     String scenario = phase.equals("surface-recover") ? "surface-interrupt"
@@ -269,7 +271,7 @@ public final class ClientScenario {
                         || phase.equals("surface-failures") || phase.equals("surface-boundaries")
                         || phase.equals("surface-frames-create") || phase.equals("terrain-create") || phase.equals("terrain-dh")
                         || phase.equals("horizon-create") || phase.equals("horizon-dh") || phase.equals("horizon-iris")
-                        || phase.startsWith("earth-boundary-") || phase.startsWith("earth-space-") || phase.equals("earth-crossings") || phase.equals("earth-interactions") || phase.equals("earth-travel-create") || phase.equals("earth-orbit") || phase.equals("earth-atmosphere") || (phase.equals("earth-landscape") || phase.equals("earth-landscape-pack")) || phase.equals("earth-generation-create") || phase.equals("continental-create")
+                        || phase.startsWith("earth-boundary-") || (phase.startsWith("earth-space-") && !SpaceBoundaryScenario.isRevisit(phase)) || phase.equals("earth-crossings") || phase.equals("earth-interactions") || phase.equals("earth-travel-create") || phase.equals("earth-orbit") || phase.equals("earth-atmosphere") || (phase.equals("earth-landscape") || phase.equals("earth-landscape-pack")) || phase.equals("earth-generation-create") || phase.equals("continental-create")
                         || phase.equals("earth-materials") || phase.equals("earth-underground") || phase.equals("earth-orbital-edits-create") || phase.startsWith("earth-horizon-join") || phase.startsWith("earth-rivers")
                         || phase.equals("solid-planets-create") || phase.equals("lunar-pulsar") || phase.equals("pulsar-create") || phase.equals("navigation")) {
                     require(!Files.exists(minecraft.gameDirectory.toPath().resolve("saves/first-slice")),
@@ -285,6 +287,9 @@ public final class ClientScenario {
                 } else {
                     if (phase.equals("surface-upgrade")) {
                         SurfaceScenario.upgradeManifest(minecraft.gameDirectory.toPath());
+                    }
+                    if (SpaceBoundaryScenario.isRevisit(phase)) {
+                        SpaceBoundaryScenario.requireFirstFlight(minecraft.gameDirectory.toPath(), phase);
                     }
                     minecraft.createWorldOpenFlows().openWorld("first-slice",
                             () -> { throw new IllegalStateException("Could not reopen fixture"); });
@@ -578,7 +583,7 @@ public final class ClientScenario {
                 return;
             }
             if (phase.startsWith("earth-space-")) {
-                if (spaceBoundaryScenario == null) { spaceBoundaryScenario = new SpaceBoundaryScenario(phase.endsWith("rotating")); }
+                if (spaceBoundaryScenario == null) { spaceBoundaryScenario = new SpaceBoundaryScenario(phase); }
                 if (spaceBoundaryScenario.tick()) { finish(); }
                 return;
             }

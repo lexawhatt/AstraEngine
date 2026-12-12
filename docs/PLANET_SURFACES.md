@@ -10,6 +10,11 @@ The logical server owns `PlanetSurfaceBindings`, stored as `astraengine_planet_s
 
 Dynamic levels are restored from this manifest before login. Allocation adds only the requested band; it does not allocate a 100-kilometer column of empty sections. Existing Earth ground bands retain their original preset ownership; upper Earth air bands use the same dynamic manifest. The current dynamic allocation limit is 96 charts per save. Reaching it refuses a new allocation before the player changes worlds. It never evicts an older chart.
 
+Above Earth band 3 the base terrain contains only air. The noise stage retains
+the host's existing sections and biomes and initializes the two generation
+heightmaps. Subsequent feature placement, block edits and chunk saves use
+their ordinary paths.
+
 Unknown versions, conflicting identities, unreadable existing manifests and missing historical Earth worlds fail explicitly. They are not replaced with generated defaults. Custom system definitions are synchronized before referring to their profiles. Client chart context contains only discovered systems and the player's occupied generic world; allocating a private body does not reveal it to other players.
 
 ## Shared geography and presentation
@@ -82,6 +87,11 @@ texture and resets the height bounds.
 Saving an unchanged uniform section created by Astra generation reuses an exact host-codec NBT template for one of eight fixed vanilla materials. The same path applies to exact vanilla palettes loaded from disk in tall Earth/planetary chunks, after proving their current singleton membership under the host guard. Every save receives an independent copy. Mixed palettes, other materials, foreign container implementations and other encoding operations follow the normal host path. The bounded block templates retain no worlds, biomes, registries or mutable palettes.
 
 Uniform biome palettes in those tall chunks reuse at most sixteen original-codec templates during one synchronous chunk write. This cache uses the writing registry, returns independent NBT and is discarded when that write returns; it cannot cross worlds, reloads or save invocations. Later block and biome edits still serialize normally. Neither optimization changes the chunk format, save ownership or mod block entities. Actual tall-chunk write/read/resave tests compare the original codecs and preserve later block and biome changes.
+For single-entry palettes, biome names and property-free block names reuse the
+immutable string from the original codec output. Each save owns every mutable
+list and compound. Palettes with properties or additional fields use a full
+copy of the original encoding.
+
 
 When loading tall Earth or solid-planet chunks, missing heightmaps use the same exact palette-aware priming as generation. Sections which cannot satisfy the requested host opacity predicate are skipped; retained saved maps remain unchanged. An empty repair request does no column scan. This path reads actual blocks, fluids and leaves before the host publishes the chunk, without generating terrain, changing the save format or retaining a cache. Other generators keep the original read path.
 

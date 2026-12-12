@@ -53,6 +53,40 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /** Exercises the real registered Earth preset codecs and generated host storage independently of player worlds. */
 @PrefixGameTestTemplate(false)
 public final class EarthGenerationGameTests {
+    @GameTest(templateNamespace = "astraengine_verify", template = "empty")
+    public static void upperEarthNoiseRetainsSectionsBiomesAndHeightmaps(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var registry = level.registryAccess().registryOrThrow(Registries.BIOME);
+        var random = level.getChunkSource().randomState();
+        var chart = new EarthChart(CubeFace.POSITIVE_X, EarthChart.PRESET_MAX_BAND);
+        var definition = preset(helper).getAsJsonObject("dimensions").getAsJsonObject(chart.dimensionId())
+                .getAsJsonObject("generator").deepCopy();
+        definition.addProperty("band", EarthChart.PRESET_MAX_BAND + 1);
+        var ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
+        var generator = (EarthChunkGenerator) ChunkGenerator.CODEC.parse(ops, definition).getOrThrow();
+        var chunk = new ProtoChunk(new ChunkPos(0, 0), UpgradeData.EMPTY,
+                LevelHeightAccessor.create(EarthChart.MIN_Y, EarthChart.HEIGHT), registry, null);
+        generator.createBiomes(random, Blender.empty(), level.structureManager(), chunk).join();
+        var sections = chunk.getSections().clone();
+        var biome = sections[0].getNoiseBiome(1, 1, 1);
+        var mark = new BlockPos(2, EarthChart.MIN_Y + 6, 3);
+        chunk.setBlockState(mark, Blocks.GOLD_BLOCK.defaultBlockState(), false);
+        var map = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        map.update(mark.getX(), mark.getY(), mark.getZ(), Blocks.GOLD_BLOCK.defaultBlockState());
+
+        generator.fillFromNoise(Blender.empty(), random, level.structureManager(), chunk).join();
+        helper.assertTrue(Arrays.equals(sections, chunk.getSections())
+                        && chunk.getBlockState(mark).is(Blocks.GOLD_BLOCK)
+                        && chunk.getBlockState(mark.above()).isAir()
+                        && chunk.getSection(0).getNoiseBiome(1, 1, 1).equals(biome),
+                "Upper Earth noise replaced a section, block or climate biome");
+        helper.assertTrue(chunk.hasPrimedHeightmap(Heightmap.Types.OCEAN_FLOOR_WG)
+                        && chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 2, 3) == mark.getY()
+                        && chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 0, 0) == EarthChart.MIN_Y - 1,
+                "Upper Earth noise lost an existing map or skipped the empty ocean-floor map");
+        helper.succeed();
+    }
+
     @GameTest(templateNamespace = "astraengine_verify", template = "empty", timeoutTicks = 400)
     public static void tallChunkMissingHeightmapsMatchHostAndPreserveSavedMaps(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
@@ -120,7 +154,7 @@ public final class EarthGenerationGameTests {
         var expected = codec.encodeStart(NbtOps.INSTANCE, first).getOrThrow();
         var actual = templates.encode(first, encode);
         helper.assertTrue(expected.equals(actual), "Uniform biome encoding changed the original host format");
-        ((CompoundTag) actual).remove("palette");
+        ((CompoundTag) actual).getList("palette", Tag.TAG_STRING).clear();
         helper.assertTrue(expected.equals(templates.encode(second, encode)) && encodes.get() == 1,
                 "Repeated uniform sections did not reuse an independent exact template");
         second.getAndSet(2, 1, 3, plains);
@@ -223,7 +257,7 @@ public final class EarthGenerationGameTests {
                 .filter(section -> section.getByte("Y") == chunk.getMinSection()).findFirst().orElseThrow()
                 .getCompound("block_states");
         helper.assertTrue(firstPalette.equals(expected), "Uniform fast save changed the original host palette format");
-        firstPalette.remove("palette");
+        firstPalette.getList("palette", Tag.TAG_COMPOUND).getCompound(0).putString("Name", "test:mutated");
         var second = ChunkSerializer.write(level, chunk);
         var secondPalette = second.getList("sections", 10).stream().map(CompoundTag.class::cast)
                 .filter(section -> section.getByte("Y") == chunk.getMinSection()).findFirst().orElseThrow()

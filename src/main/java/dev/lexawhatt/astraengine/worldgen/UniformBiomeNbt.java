@@ -3,6 +3,7 @@ package dev.lexawhatt.astraengine.worldgen;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.nbt.Tag;
@@ -18,7 +19,7 @@ import net.minecraft.world.level.chunk.PalettedContainerRO;
 public final class UniformBiomeNbt {
     private static final int MAX_TEMPLATES = 16;
     private final Registry<Biome> registry;
-    private final Map<Holder<Biome>, Tag> templates = new IdentityHashMap<>();
+    private final Map<Holder<Biome>, Supplier<Tag>> templates = new IdentityHashMap<>();
 
     /** Captures only the writing level's registry for this synchronous write. Null is invalid. */
     public UniformBiomeNbt(Registry<Biome> registry) {
@@ -44,11 +45,11 @@ public final class UniformBiomeNbt {
             if (encoded == null) {
                 if (templates.size() >= MAX_TEMPLATES) { return null; }
                 // Encode a separate palette so the original codec does not reacquire the source guard.
-                encoded = hostEncoder.apply(new PalettedContainer<>(registry.asHolderIdMap(), biome,
-                        PalettedContainer.Strategy.SECTION_BIOMES)).copy();
+                encoded = UniformPaletteNbt.template(hostEncoder.apply(new PalettedContainer<>(
+                        registry.asHolderIdMap(), biome, PalettedContainer.Strategy.SECTION_BIOMES)));
                 templates.put(biome, encoded);
             }
-            return encoded.copy();
+            return encoded.get();
         } finally { states.release(); }
     }
 }
