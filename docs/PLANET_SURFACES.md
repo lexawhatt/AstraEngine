@@ -107,6 +107,16 @@ Light values are sampled from the canonical chunk and refreshed with its observa
 
 The pinned host can repeatedly enqueue an unload callback when its save dependency has completed but a generation reference is still held. For bound chart worlds, the retry is deferred to the next host unload tick through a per-`ChunkMap` queue. The pending holder and original host save routine remain authoritative; this permits generation handoffs to finish instead of spinning inside one unload callback. No blocks or block entities are skipped to accelerate shutdown.
 
+On Earth, new columns with a single registered biome across every horizontal quart sample
+use an independent single-entry biome palette in each generated section. Mixed-biome columns
+use the ordinary sampler. Existing chunk data retains its original biome values.
+
+The client can omit the geographic landscape when its flat and curved bounds both lie behind
+the camera. Above the physical cloud shell it can also omit cloud transport and composition
+when the entire view points away from Earth. The orbital renderer then draws its direct sky
+without constructing intermediate cloud images. Horizon and downward views retain cloud sampling.
+Turning back restores the visible passes using the current camera and installed landscape.
+
 ## Verification scenarios
 
 `solid-planets-create` and `solid-planets-restart` use disposable actual Moon and Europa dimensions, separate block edits and chest inventories, and a Moon/Europa/Moon return route. They verify persistent ownership, renderer effects and OpenGL status. Focused pure tests cover profile identity, geographic round trips, material fields and exact map sampling. Dedicated GameTests exercise real generated columns, manifest/wire round trips and canonical interaction scopes.

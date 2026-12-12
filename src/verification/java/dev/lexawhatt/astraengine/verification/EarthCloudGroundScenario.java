@@ -64,7 +64,9 @@ final class EarthCloudGroundScenario {
             new View("below-rain", 500, -25, 6000, .8f, true),
             new View("below-healthy", 500, -25, 6000, 0, true),
             new View("below-remnant", 500, -25, 6000, 0, true),
-            new View("after-reload-healthy", 500, -25, 6000, 0, true)
+            new View("after-reload-healthy", 500, -25, 6000, 0, true),
+            new View("upper-zenith", 32_000, -90, 6000, 0, true),
+            new View("upper-horizon-return", 32_000, 8, 6000, 0, true)
     };
     private static final View[] HANDOFF_VIEWS = {
             new View("32km-clouds", 32_000, 16.260205f, 6000, 0, true),
@@ -88,6 +90,8 @@ final class EarthCloudGroundScenario {
     private final boolean material;
     private final boolean upperAir;
     private boolean upperMapRequested;
+    private Object upperEndpoint;
+    private Object upperMesh;
     private UpperAirLandscapeQualification upperCheck;
     private final boolean handoff;
     private final View[] views;
@@ -161,10 +165,14 @@ final class EarthCloudGroundScenario {
     }
 
     private boolean tickOwned() throws Exception {
-        if (upperAir && upperCheck == null) {
+        if ((upperAir && upperCheck == null) || (view >= 12 && upperEndpoint == null)) {
             if (game.screen instanceof dev.lexawhatt.astraengine.client.flight.CosmosMapScreen map) {
                 var controller = map.controller(); map.onClose();
-                upperCheck = new UpperAirLandscapeQualification(controller, evidence);
+                if (upperAir) {
+                    upperCheck = new UpperAirLandscapeQualification(controller, evidence);
+                } else {
+                    upperEndpoint = field(field(controller, "renderer"), "endpointClouds");
+                }
             } else if (!upperMapRequested && game.screen == null && game.getOverlay() == null) {
                 game.player.connection.sendCommand("astra-flight map"); upperMapRequested = true;
             }
@@ -208,12 +216,29 @@ final class EarthCloudGroundScenario {
         require(Math.abs(values(program, "Weather", 2)[0] - sourceWeather.rain()) < .0001,
                 "Canonical atmospheric sky retained chart-private rain interpolation");
         require(effects.ownsClouds(game.level), "Canonical Earth restored duplicate host clouds");
-        require(program.getUniform("VolumeEnabled").getIntBuffer().get(0) == (current.clouds ? 1 : 0),
+        boolean clearView = current.name.equals("upper-zenith");
+        int expectedMode = clearView ? 2 : current.clouds ? 1 : 0;
+        require(program.getUniform("VolumeEnabled").getIntBuffer().get(0) == expectedMode,
                 "Cloud enable control did not select the actual transport path");
         Object volumes = field(renderer, "volumes");
         var transport = (ShaderInstance) field(volumes, "transport");
         float linear = 0;
-        if (current.clouds) {
+        if (clearView || current.name.equals("upper-horizon-return")) {
+            var landscape = field(renderer, "landscape");
+            if (field(landscape, "mesh") == null || field(landscape, "pending") != null) {
+                return false;
+            }
+            if (clearView) { upperMesh = field(landscape, "mesh"); }
+            require(upperMesh == field(landscape, "mesh"), "Turning the camera replaced the landscape mesh");
+            require((field(landscape, "frameDepth") == null) == clearView
+                            && (boolean) field(volumes, "landscapeComposed") != clearView,
+                    "Upper view retained stale terrain depth or failed to compose the visible terrain");
+            require((field(upperEndpoint, "base") == null) == clearView,
+                    "Orbital endpoint targets did not follow the visible cloud shell");
+            evidence.append(current.name).append(" cloudMode=").append(expectedMode)
+                    .append(" terrainDepth=").append(!clearView).append('\n');
+        }
+        if (current.clouds && !clearView) {
             if (transport.getUniform("SkyAccess").getFloatBuffer().get(0) <= 0) { return false; }
             float[] cloudSun = values(transport, "SunDirection", 3);
             require(Math.abs(cloudSun[0] - renderedSun[0]) < .0001

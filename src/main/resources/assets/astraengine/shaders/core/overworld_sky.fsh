@@ -238,13 +238,13 @@ void main() {
     float belowHorizon = canonicalEarth
             ? 1.0 - smoothstep(horizonCosine - 0.30, horizonCosine - 0.015, radialCosine)
             : 1.0 - smoothstep(-0.30, -0.015, ray.y);
-    if (VolumeEnabled == 1) {
+    if (VolumeEnabled != 0) {
         color = mix(color, celestialRadiance(AtmosphereFog), belowHorizon);
     }
     if (VolumeEnabled == 1) {
         vec4 transport = filteredCloudTransport(clipPosition * 0.5 + 0.5);
         color = color * transport.a + transport.rgb;
-    } else {
+    } else if (VolumeEnabled == 0) {
         color = cloudLayer(color, ray, coverage * (1.0 - smoothstep(2.0, 4.0, ObserverAltitudeKm)),
                 aerosol, incidentRadiance, moonlight);
     }

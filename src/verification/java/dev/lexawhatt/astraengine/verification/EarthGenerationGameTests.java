@@ -17,6 +17,7 @@ import dev.lexawhatt.astraengine.surface.SolidPlanetProfile;
 import dev.lexawhatt.astraengine.surface.CubeFace;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -53,6 +54,41 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /** Exercises the real registered Earth preset codecs and generated host storage independently of player worlds. */
 @PrefixGameTestTemplate(false)
 public final class EarthGenerationGameTests {
+    @GameTest(templateNamespace = "astraengine_verify", template = "empty")
+    public static void uniformEarthBiomeColumnsHaveIndependentCanonicalPalettes(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var registry = level.registryAccess().registryOrThrow(Registries.BIOME);
+        var plains = registry.getHolderOrThrow(Biomes.PLAINS);
+        var forest = registry.getHolderOrThrow(Biomes.FOREST);
+        var definition = preset(helper).getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
+                .getAsJsonObject("generator").deepCopy();
+        var names = definition.getAsJsonObject("biome_source").getAsJsonObject("palette");
+        for (String key : List.copyOf(names.keySet())) { names.addProperty(key, "minecraft:forest"); }
+        var generator = (EarthChunkGenerator) ChunkGenerator.CODEC
+                .parse(RegistryOps.create(JsonOps.INSTANCE, level.registryAccess()), definition).getOrThrow();
+        var chunk = new ProtoChunk(new ChunkPos(-19, 3), UpgradeData.EMPTY,
+                LevelHeightAccessor.create(EarthChart.MIN_Y, EarthChart.HEIGHT), registry, null);
+        var sections = chunk.getSections().clone();
+        generator.createBiomes(level.getChunkSource().randomState(), Blender.empty(), level.structureManager(), chunk).join();
+        var oracle = new LevelChunkSection(registry);
+        oracle.fillBiomesFromNoise((x, y, z, sampler) -> forest, null, 0, 0, 0);
+        var codec = PalettedContainer.codecRO(registry.asHolderIdMap(), registry.holderByNameCodec(),
+                PalettedContainer.Strategy.SECTION_BIOMES, plains);
+        var expected = codec.encodeStart(NbtOps.INSTANCE, oracle.getBiomes()).getOrThrow();
+        for (var section : sections) {
+            helper.assertTrue(!section.getBiomes().maybeHas(value -> value != forest)
+                            && section.getNoiseBiome(3, 3, 3) == forest,
+                    "Uniform Earth column retained a spare biome or lost its registered holder");
+        }
+        helper.assertTrue(Arrays.equals(sections, chunk.getSections())
+                        && codec.encodeStart(NbtOps.INSTANCE, sections[0].getBiomes()).getOrThrow().equals(expected),
+                "Biome fill replaced a block section or changed its saved climate");
+        var first = (PalettedContainer<Holder<Biome>>) sections[0].getBiomes();
+        first.getAndSet(0, 0, 0, plains);
+        helper.assertTrue(sections[1].getNoiseBiome(0, 0, 0) == forest, "Two generated sections share a mutable palette");
+        helper.succeed();
+    }
+
     @GameTest(templateNamespace = "astraengine_verify", template = "empty")
     public static void upperEarthNoiseRetainsSectionsBiomesAndHeightmaps(GameTestHelper helper) {
         var level = helper.getLevel();

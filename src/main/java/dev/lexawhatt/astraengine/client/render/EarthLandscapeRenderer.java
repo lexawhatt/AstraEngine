@@ -173,6 +173,15 @@ final class EarthLandscapeRenderer implements AutoCloseable {
         // Far terrain owns separate depth. Its range never changes the host near/far planes.
         float near = 1, far = 4_000_000;
         projection.m22(-(far + near) / (far - near)).m32(-2 * far * near / (far - near));
+        var clip = new Matrix4f(projection).mul(event.getModelViewMatrix());
+        var flat = new Matrix4f(clip).translate((float) (mesh.centerX() - camera.x), (float) -altitude,
+                (float) (mesh.centerZ() - camera.z));
+        // A blended vertex is behind the eye only if both endpoint bounds are there.
+        if (PlanetaryViewCulling.behindEye(mesh.bounds(), flat)
+                && PlanetaryViewCulling.behindEye(mesh.bounds(), new Matrix4f(clip).mul(transform))) {
+            frameDepth = null;
+            return;
+        }
         try (var state = new FullscreenPass()) {
             if (target == null || target.width != main.width || target.height != main.height) {
                 try {

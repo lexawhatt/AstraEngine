@@ -242,8 +242,8 @@ public final class OverworldSkyRenderer implements AutoCloseable {
                 cloudFrame == null ? FlightOrientation.IDENTITY : cloudFrame.orientation(),
                 cloudFrame == null ? sun : cloudFrame.toBodyDirection(sun));
         volumes.bindEarthSky(volumeFrame, shader);
-        boolean volume = fluid == FogType.NONE && volumes.sky(volumeFrame, shader);
-        shader.safeGetUniform("VolumeEnabled").set(volume ? 1 : 0);
+        var clouds = fluid == FogType.NONE ? volumes.sky(volumeFrame, shader) : AtmosphereVolumeRenderer.CloudPass.FALLBACK;
+        shader.safeGetUniform("VolumeEnabled").set(clouds.shaderValue);
         if (!bloom.render(shader, options, options.exposure())) {
             shader.safeGetUniform("HdrOutput").set(0);
             try (var saved = new FullscreenPass()) { FullscreenPass.draw(shader); }

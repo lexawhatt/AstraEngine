@@ -147,6 +147,13 @@ neoForge {
             jvmArguments.addAll '-Xms1G', '-Xmx' + providers.gradleProperty('verifyHeap').getOrElse('4G')
             systemProperty 'astraengine.verify.phase', providers.gradleProperty('verifyPhase').getOrElse('create')
             systemProperty 'astraengine.verify.graphics', providers.gradleProperty('verifyGraphics').getOrElse('fancy')
+            systemProperty 'astraengine.verify.flightDescent', providers.gradleProperty('verifyFlightDescent').getOrElse('false')
+            if (providers.gradleProperty('verifyFlightZgc').getOrElse('false').toBoolean()) {
+                jvmArguments.addAll '-XX:+UseZGC', '-XX:+ZGenerational', '-Xlog:gc'
+            }
+            if (providers.gradleProperty('verifyFlightQuality').isPresent()) {
+                systemProperty 'astraengine.verify.flightQuality', providers.gradleProperty('verifyFlightQuality').get()
+            }
             if (providers.gradleProperty('verifyUsername').isPresent()) {
                 programArguments.addAll '--username', providers.gradleProperty('verifyUsername').get()
             }
@@ -181,6 +188,7 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation 'org.joml:joml:1.10.5'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

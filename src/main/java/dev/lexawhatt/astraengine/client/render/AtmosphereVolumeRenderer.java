@@ -102,10 +102,21 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
         }
     }
 
+    enum CloudPass {
+        FALLBACK(0), SAMPLED(1), CLEAR(2);
+
+        final int shaderValue;
+        CloudPass(int shaderValue) { this.shaderValue = shaderValue; }
+    }
+
     /** Produces a reduced-resolution linear transport image before celestial HDR composition. */
-    boolean sky(Frame extracted, ShaderInstance skyProgram) {
+    CloudPass sky(Frame extracted, ShaderInstance skyProgram) {
         frame = null;
-        if (transport == null || compose == null || failed || extracted.coverage <= 0) { return false; }
+        if (transport == null || compose == null || failed || extracted.coverage <= 0) { return CloudPass.FALLBACK; }
+        if (extracted.earthClouds != null && PlanetaryViewCulling.aboveCloudsLookingAway(
+                extracted.inverseViewProjection, extracted.bodyKm, extracted.localToBody)) {
+            return CloudPass.CLEAR;
+        }
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         try (var saved = new FullscreenPass(5); var masks = new CelestialBloomPipeline.ColorState()) {
             try {
@@ -115,7 +126,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
                 close();
                 failed = true;
                 AstraEngine.LOGGER.error("Could not allocate volumetric atmosphere; using layered sky until reload", failure);
-                return false;
+                return CloudPass.FALLBACK;
             }
             uniforms(extracted, main);
             sky.bind();
@@ -125,7 +136,7 @@ final class AtmosphereVolumeRenderer implements AutoCloseable {
             FullscreenPass.draw(transport);
             skyProgram.setSampler("CloudTransport", sky.texture());
             frame = extracted;
-            return true;
+            return CloudPass.SAMPLED;
         }
     }
 

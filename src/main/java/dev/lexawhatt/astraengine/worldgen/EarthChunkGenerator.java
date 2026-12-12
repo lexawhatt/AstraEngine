@@ -9,6 +9,7 @@ import dev.lexawhatt.astraengine.surface.CubeFace;
 import dev.lexawhatt.astraengine.surface.EarthChart;
 import dev.lexawhatt.astraengine.surface.EarthClimate;
 import dev.lexawhatt.astraengine.surface.SubterraneanField;
+import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +19,8 @@ import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
@@ -29,6 +32,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -120,9 +126,48 @@ public final class EarthChunkGenerator extends ChunkGenerator {
                     biomes.add(biomeSource.getNoiseBiome(startX + x, 0, startZ + z, random.sampler()));
                 }
             }
-            chunk.fillBiomesFromNoise((x, y, z, sampler) -> biomes.get(x - startX + (z - startZ) * 4), random.sampler());
+            var first = biomes.getFirst();
+            if (chunk.getClass() == ProtoChunk.class && structures != null
+                    && biomes.stream().allMatch(biome -> biome == first)) {
+                fillUniformBiomes(chunk, structures, first, random);
+            } else {
+                chunk.fillBiomesFromNoise((x, y, z, sampler) -> biomes.get(x - startX + (z - startZ) * 4),
+                        random.sampler());
+            }
             return chunk;
         }), Util.backgroundExecutor());
+    }
+
+    private static void fillUniformBiomes(ChunkAccess chunk, StructureManager structures, Holder<Biome> biome,
+            RandomState random) {
+        var registry = structures.registryAccess().registryOrThrow(Registries.BIOME);
+        if (biome.unwrapKey().flatMap(registry::getHolder).orElse(null) != biome) {
+            chunk.fillBiomesFromNoise((x, y, z, sampler) -> biome, random.sampler());
+            return;
+        }
+        var uniform = new PalettedContainer<>(registry.asHolderIdMap(), biome, PalettedContainer.Strategy.SECTION_BIOMES);
+        var buffer = new FriendlyByteBuf(Unpooled.buffer(uniform.getSerializedSize()));
+        try {
+            uniform.write(buffer);
+            var height = chunk.getHeightAccessorForGeneration();
+            for (int y = height.getMinSection(); y < height.getMaxSection(); y++) {
+                var section = chunk.getSection(chunk.getSectionIndexFromSectionY(y));
+                var palette = section.getBiomes();
+                var current = palette.get(0, 0, 0);
+                if (section.getClass() == LevelChunkSection.class && palette.getClass() == PalettedContainer.class
+                        && current.unwrapKey().flatMap(registry::getHolder).orElse(null) == current) {
+                    if (current == biome && !palette.maybeHas(value -> value != biome)) { continue; }
+                    // The host reader installs an independent palette while retaining the block section.
+                    buffer.readerIndex(0);
+                    section.readBiomes(buffer);
+                } else {
+                    section.fillBiomesFromNoise((x, quartY, z, sampler) -> biome, random.sampler(),
+                            chunk.getPos().x * 4, y * 4, chunk.getPos().z * 4);
+                }
+            }
+        } finally {
+            buffer.release();
+        }
     }
 
     @Override

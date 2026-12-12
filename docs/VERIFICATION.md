@@ -91,6 +91,18 @@ screenshots under `evidence/revisit/`. Run the uncapped pair in its own
 directory for frame pacing without profiling overhead. For the 30-45 FPS
 flight target, report the shares of frames exceeding 33.33 and 22.22 ms,
 p95, p99 and the longest frame for each measured route.
+The rotating flight fixtures accept `-PverifyFlightQuality=low|balanced|high` at
+1280x720. The report
+records the active quality and actual window dimensions. Use the same values
+on each launch in a comparison. Count complete one-second intervals with fewer
+than 30 frames to distinguish isolated stalls from sustained slow flight. On Java 21,
+`-PverifyFlightZgc=true` selects generational ZGC in the test client JVM and
+enables its GC log. The default uses the JVM's ordinary collector. For example,
+use `-PverifyHeap=12G -PverifyFlightQuality=low -PverifyFlightZgc=true`
+on both launches to repeat the Low-quality comparison. With
+`-PverifyFlightDescent=true`, the lowland run continues inward from the shell
+at 2,560 m/s, requests 320 m/s below 4 km, and records a separate interval
+distribution until it reaches the last 64 m above the locally loaded host surface.
 
 ## Interpretation
 

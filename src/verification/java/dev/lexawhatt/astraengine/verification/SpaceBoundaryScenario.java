@@ -107,6 +107,9 @@ final class SpaceBoundaryScenario {
 
     private final Path evidenceDirectory;
     private final boolean measurePacing;
+    private final boolean measureDescent = Boolean.getBoolean("astraengine.verify.flightDescent");
+    private boolean approachSpeedRequested;
+    private final String requestedQuality = System.getProperty("astraengine.verify.flightQuality");
 
     SpaceBoundaryScenario(String requestedPhase) {
         boolean revisit = isRevisit(requestedPhase);
@@ -154,11 +157,23 @@ final class SpaceBoundaryScenario {
         // Start after ordinary login loading; the public command also avoids copied-pack M binding conflicts.
         if (stage == 0) {
             if (game.screen != null) { return false; }
+            if (measurePacing && requestedQuality != null) {
+                require(List.of("low", "balanced", "high").contains(requestedQuality), "Unknown flight quality");
+                game.player.connection.sendCommand("astra-render quality " + requestedQuality);
+            }
             game.player.connection.sendCommand("astra-flight map"); next(); return false;
         }
         if (stage == 1) {
             if (!(game.screen instanceof CosmosMapScreen map)) { return false; }
-            controller = map.controller(); map.onClose(); next(); return false;
+            controller = map.controller();
+            var options = RocketController.class.getDeclaredField("options");
+            options.setAccessible(true);
+            var renderOptions = (dev.lexawhatt.astraengine.client.render.RenderOptions) options.get(controller);
+            if (measurePacing && requestedQuality != null) {
+                require(renderOptions.quality().name().equalsIgnoreCase(requestedQuality), "Flight quality did not apply");
+            }
+            evidence.append("renderQuality=").append(renderOptions.quality()).append('\n');
+            map.onClose(); next(); return false;
         }
         Case current = cases.get(index);
         if (stage == 2) {
@@ -307,7 +322,43 @@ final class SpaceBoundaryScenario {
                     .append(" loadingFrames=").append(loadingFrames).append(" maxStepMeters=").append(maximumPositionStep)
                     .append(" minHeadingDot=").append(minimumHeadingDot).append(" minUpDot=").append(minimumUpDot).append('\n');
             reportFrames(current.name + "-return");
-            shot("returned"); monitoring = false; tap(GLFW.GLFW_KEY_R); next(); return false;
+            shot("returned"); monitoring = false;
+            if (measureDescent && measurePacing && current.fullAscent) {
+                controller.setSpeed(2560);
+            } else {
+                tap(GLFW.GLFW_KEY_R);
+            }
+            next(); return false;
+        }
+        if (measureDescent && measurePacing && current.fullAscent && stage == 10) {
+            if (controller.snapshot().speedMetersPerSecond() != 2560) { return false; }
+            loadingFrames = 0; approachSpeedRequested = false; resetMetrics(); monitoring = true;
+            game.options.keyUp.setDown(true); next(); return false;
+        }
+        if (measureDescent && measurePacing && current.fullAscent && stage == 11) {
+            observe();
+            double altitude = address().altitudeMeters();
+            if (altitude < 4000 && !approachSpeedRequested) {
+                controller.setSpeed(320); approachSpeedRequested = true;
+            }
+            var chart = EarthChart.forDimension(game.level.dimension().location().toString(),
+                    ((EarthChart) source).terrainVersion());
+            if (chart.isEmpty() || chart.get().altitudeOriginMeters() != 0) { return false; }
+            var pos = game.player.blockPosition();
+            if (!game.level.hasChunkAt(pos)) { return false; }
+            int groundY = game.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,
+                    pos.getX(), pos.getZ());
+            if (groundY <= game.level.getMinBuildHeight()) { return false; }
+            double clearance = game.player.getY() - groundY;
+            if (clearance > 64) { return false; }
+            release();
+            require(loadingFrames == 0 && clearance >= -32 && controller.active(),
+                    "Inbound flight lost presentation or passed through the host surface");
+            evidence.append(current.name).append(" descentEndAltitude=").append(altitude)
+                    .append(" hostClearanceMeters=").append(clearance).append(" loadingFrames=").append(loadingFrames)
+                    .append(" dimensionsChanged=").append(dimensionChanges.cardinality()).append('\n');
+            reportFrames(current.name + "-descent"); shot("near-ground");
+            monitoring = false; tap(GLFW.GLFW_KEY_R); next(); return false;
         }
         if (ticks < 20 || controller.active()) { return false; }
         if (++index < cases.size()) { stage = 2; ticks = 0; since = System.nanoTime(); return false; }

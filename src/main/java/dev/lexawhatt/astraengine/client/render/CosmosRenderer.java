@@ -488,22 +488,25 @@ public final class CosmosRenderer implements AutoCloseable {
                         (float) bodyRotation.y(), (float) bodyRotation.z(), (float) bodyRotation.w())).transpose();
                 // The Earth compositor must be last: its clouds may not attenuate later foreground bodies.
                 // Source evolution is deliberately unrestricted; healthy and event programs share this contract.
-                boolean actualEndpoint = system.equals(CosmosGenerator.sol())
+                SpaceVector systemObserverKm = cameraMeters.subtract(cloudFrame.centerMeters()).multiply(.001);
+                boolean cloudsOutsideView = PlanetaryViewCulling.aboveCloudsLookingAway(
+                        inverseViewProjection, systemObserverKm, cloudFrame.radiusMeters() * .001);
+                boolean actualEndpoint = !cloudsOutsideView && system.equals(CosmosGenerator.sol())
                         && cloudBodyIndex == frames.size() - 1 && atmosphereIndex == cloudBodyIndex
                         && endpointClouds.prepare(shader, inverseViewProjection, systemToBody, cloudState, bodyKm,
                                 cloudFrame.radiusMeters() * .001, cloudSun, earthOrientation != null,
                                 shader.getUniform("BodyLightTilt[" + cloudBodyIndex + "]").getFloatBuffer().get(3),
                                 shader.getUniform("BodySpin[" + cloudBodyIndex + "]").getFloatBuffer().get(0),
-                                cameraMeters.subtract(cloudFrame.centerMeters()).multiply(.001), cloudSystemSun,
+                                systemObserverKm, cloudSystemSun,
                                 evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
                                 quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this);
                 if (actualEndpoint) {
                     orbitalClouds.deactivate(shader);
                 } else {
                     endpointClouds.deactivate();
-                    if (!surfaceView) { orbitalClouds.render(shader, inverseViewProjection, systemToBody, cloudState, bodyKm,
+                    if (!surfaceView && !cloudsOutsideView) { orbitalClouds.render(shader, inverseViewProjection, systemToBody, cloudState, bodyKm,
                             cloudFrame.radiusMeters() * .001, cloudSun,
-                            cameraMeters.subtract(cloudFrame.centerMeters()).multiply(.001), cloudSystemSun,
+                            systemObserverKm, cloudSystemSun,
                             atmosphereIndex == cloudBodyIndex,
                             evolutionIndex >= 0 ? frames.get(evolutionIndex).radiusRatio() : .00465f,
                             quality, window.getWidth(), window.getHeight(), cloudNoise, atmosphereOptics, this); }

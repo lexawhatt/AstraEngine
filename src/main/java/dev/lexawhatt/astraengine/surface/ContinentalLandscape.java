@@ -23,6 +23,7 @@ public final class ContinentalLandscape {
     private final float[] colors;
     private final float[] normals;
     private final float[] joinWeights;
+    private final Bounds bounds;
     private final boolean[] liquid;
     private final int[] triangles;
 
@@ -33,6 +34,7 @@ public final class ContinentalLandscape {
         this.centerZ = centerZ;
         this.frame = frame;
         this.positions = positions;
+        this.bounds = Bounds.enclose(positions);
         this.colors = colors;
         this.normals = normals;
         this.joinWeights = joinWeights;
@@ -203,6 +205,23 @@ public final class ContinentalLandscape {
 
     private static SpaceVector vector(float[] data, int index) {
         return new SpaceVector(data[index * 3], data[index * 3 + 1], data[index * 3 + 2]);
+    }
+
+    /** Bounds of the uploaded vertex positions in the mesh anchor's local meter coordinates. */
+    public Bounds bounds() { return bounds; }
+
+    /** Axis-aligned bounds before the flat-to-spherical vertex transform. */
+    public record Bounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        private static Bounds enclose(float[] points) {
+            float minX = points[0], minY = points[1], minZ = points[2];
+            float maxX = minX, maxY = minY, maxZ = minZ;
+            for (int i = 3; i < points.length; i += 3) {
+                minX = Math.min(minX, points[i]); maxX = Math.max(maxX, points[i]);
+                minY = Math.min(minY, points[i + 1]); maxY = Math.max(maxY, points[i + 1]);
+                minZ = Math.min(minZ, points[i + 2]); maxZ = Math.max(maxZ, points[i + 2]);
+            }
+            return new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+        }
     }
 
     /** Saved source geography for this derived mesh. */
