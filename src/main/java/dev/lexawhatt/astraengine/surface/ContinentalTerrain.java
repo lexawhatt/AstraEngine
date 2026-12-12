@@ -9,11 +9,12 @@ import java.util.Optional;
  * independent of Minecraft's storage height. This is authored procedural relief, not measured Earth geography
  * or a tectonic or erosion simulation. Version three includes regional routed drainage; version four uses
  * confluence-continuous curves with narrower valley walls and riparian moisture. Version five adds oxbow lakes.
+ * Version six fills surveyed depressions to a climatic stage or their outlet sill.
  * Existing {@link PlanetaryTerrain} definitions are unchanged.
  */
 public final class ContinentalTerrain {
     public static final int VERSION = 1;
-    public static final int CURRENT_VERSION = 5;
+    public static final int CURRENT_VERSION = 6;
     public static final long SEED = 0x4153545241434F4EL;
     public static final double RADIUS_METERS = 6_371_000;
     public static final double MIN_ELEVATION = -7000;
@@ -23,6 +24,7 @@ public final class ContinentalTerrain {
     private final long seed;
     private final RiverAtlas rivers;
     private final FloodplainLake[] lakes;
+    private final LakeBasin[] basins;
 
     /** Unknown versions fail. Versions three and later prepare drainage; construct on a startup/worker thread. */
     public ContinentalTerrain(int version, long seed) {
@@ -33,6 +35,7 @@ public final class ContinentalTerrain {
                 ? seed == SEED ? CanonicalDrainage.ATLAS : RiverAtlas.prepare(seed)
                 : seed == SEED ? CanonicalCurvedDrainage.ATLAS : RiverAtlas.prepareCurved(seed);
         lakes = version < 5 ? null : seed == SEED ? CanonicalLakes.LAKES : FloodplainLake.prepare(rivers, seed);
+        basins = version < 6 ? null : seed == SEED ? CanonicalBasins.ATLAS : LakeBasin.prepare(seed, rivers, lakes);
     }
 
     /** Validate a persisted algorithm without allocating or preparing geography. */
@@ -43,7 +46,7 @@ public final class ContinentalTerrain {
     }
 
     /** Called during parallel mod setup, before world loading or client rendering can request this geography. */
-    public static void prepareCanonical() { CanonicalDrainage.ATLAS.cellCount(); CanonicalLakes.prepare(); }
+    public static void prepareCanonical() { CanonicalDrainage.ATLAS.cellCount(); CanonicalBasins.prepare(); }
 
     private static final class CanonicalDrainage {
         private static final RiverAtlas ATLAS = RiverAtlas.prepare(SEED);
@@ -55,7 +58,11 @@ public final class ContinentalTerrain {
 
     private static final class CanonicalLakes {
         private static final FloodplainLake[] LAKES = FloodplainLake.prepare(CanonicalCurvedDrainage.ATLAS, SEED);
-        private static void prepare() { /* Class initialization prepares the immutable table. */ }
+    }
+
+    private static final class CanonicalBasins {
+        private static final LakeBasin[] ATLAS = LakeBasin.prepare(SEED, CanonicalCurvedDrainage.ATLAS, CanonicalLakes.LAKES);
+        private static void prepare() { /* Initialize both immutable lake tables during setup. */ }
     }
 
     /** Persisted algorithm, never implicitly migrated. */
@@ -122,7 +129,8 @@ public final class ContinentalTerrain {
         SpaceVector normal = direction.normalized();
         if (version >= 3) {
             var sample = rivers.shape(normal, ContinentalTerrainV3.base(normal, seed));
-            return lakes == null ? sample : rivers.applyLakes(normal, sample, lakes);
+            if (lakes != null) { sample = rivers.applyLakes(normal, sample, lakes); }
+            return basins == null ? sample : LakeBasin.apply(basins, normal, sample);
         }
         if (version == 2) { return ContinentalTerrainV2.sample(normal, seed); }
         double x = normal.x() * RADIUS_METERS;

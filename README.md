@@ -21,9 +21,10 @@ validates the handoff. If preparation fails, the player retains a valid pose.
 The same geographic model supplies terrain coordinates on descent. See
 [planetary surfaces](docs/PLANET_SURFACES.md) and [flight](docs/COSMOS.md).
 
-New Astra Earth worlds use geographic terrain v5. Low-gradient river floodplains can contain
-oxbow lakes with a shared water level across the basin. Saved terrain versions retain their
-original river and lake geography.
+New Astra Earth worlds use terrain v6. River floodplains retain their oxbow lakes.
+Selected inland depressions hold freshwater up to the lowest surveyed spillway.
+In wetter basins the outlet joins a regional river. Drier basins can hold water
+below the outlet. Saved worlds retain their geographic version.
 
 ## Integration
 

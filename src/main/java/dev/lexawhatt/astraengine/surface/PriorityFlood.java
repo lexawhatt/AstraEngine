@@ -17,14 +17,21 @@ final class PriorityFlood {
 
     /** Caller-owned arrays, eight neighbors per cell. Returns a forest whose roots are ocean cells. */
     static Routing route(double[] elevation, int[] neighbors) {
+        boolean[] outlets = new boolean[elevation.length];
+        for (int i = 0; i < elevation.length; i++) { outlets[i] = elevation[i] <= 0; }
+        return route(elevation, neighbors, outlets);
+    }
+
+    /** Additional fixed outlets may sit above sea level, for a local survey draining to mapped rivers. */
+    static Routing route(double[] elevation, int[] neighbors, boolean[] outlets) {
         int size = elevation.length;
-        if (size == 0 || neighbors.length != size * 8) { throw new IllegalArgumentException("Invalid drainage graph"); }
+        if (size == 0 || outlets.length != size || neighbors.length != size * 8) { throw new IllegalArgumentException("Invalid drainage graph"); }
         int[] parent = new int[size], order = new int[size];
         Arrays.fill(parent, -2);
         var queue = new PriorityQueue<Cell>();
         for (int i = 0; i < size; i++) {
             if (!Double.isFinite(elevation[i])) { throw new IllegalArgumentException("Nonfinite drainage elevation"); }
-            if (elevation[i] <= 0) { parent[i] = -1; queue.add(new Cell(i, 0)); }
+            if (outlets[i]) { parent[i] = -1; queue.add(new Cell(i, Math.max(0, elevation[i]))); }
         }
         if (queue.isEmpty()) { throw new IllegalArgumentException("Drainage requires an ocean outlet"); }
         int visited = 0;

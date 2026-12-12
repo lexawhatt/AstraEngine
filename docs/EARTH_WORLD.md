@@ -143,16 +143,16 @@ fractional/overflowing identities fail validation. Startup rejects a partial or
 changed active Earth preset instead of allocating replacement worlds. Ordinary
 host chunk storage retains builds and block entities through shutdown and restart.
 
-New Earth worlds select terrain version 5. It retains the broad continental structure
+New Earth worlds select terrain version 6. It retains the broad continental structure
 of version 2, adds plateau provinces, eroded uplands, foothills, rolling lowlands,
 basins, finer ridged mountain spurs and connected regional river valleys. Offshore
 relief includes ridges, trenches and abyssal variation. Annual-mean zonal climate
 uses latitude, altitude, coastal moderation and regional moisture variation; an
 upwind plateau sample supplies a bounded rain-shadow approximation. It does not
-simulate tectonics or atmospheric circulation. Versions 1 through 4 remain readable with their original relief and
+simulate tectonics or atmospheric circulation. Versions 1 through 5 remain readable with their original relief and
 biomes. Terrain and biome source versions must agree; the server sends the saved
 terrain version to clients (Earth context protocol 3). Updating the mod does not
-upgrade a saved world's generator. Create a new **Astra Earth** world to use v5;
+upgrade a saved world's generator. Create a new **Astra Earth** world to use v6;
 editing saved version fields is not a migration.
 
 Regional drainage uses an original Java implementation of
@@ -181,6 +181,26 @@ channel centerline. Dry land separates the bend from the river. Temperature and 
 feed the ordinary climate field and a submerged lake column uses the freshwater biome.
 The geographic reference is the abandoned bends visible along the
 [Arkansas River in NASA astronaut photography](https://science.nasa.gov/earth/earth-observatory/arkansas-river-meanders-83531/).
+
+Version 6 surveys selected patches near inland rivers on a 33-by-33 triangular
+height grid. Each interval spans 200 chart meters. A priority flood finds the
+lowest escape saddle. The patch boundary and existing river water are outlets
+in this calculation. The generator retains interior depressions whose surveyed
+escape path reaches a known river, and rejects patches containing marine water
+or a previous oxbow. Only the connected low ground around the selected bottom
+belongs to the lake. The shoreline retains local variations in the original bed.
+
+The existing moisture and temperature fields determine the representative water
+level at generation time. A wet basin fills to its sill and has a curved stream
+with a descending or level water surface down to the receiving river. A drier
+basin holds a smaller lake below its sill and has no surface outflow. Low banks
+gain local moisture, fading with distance and elevation. The lake, outlet and
+banks supply the same bed, water and climate data to native chunks and geographic
+maps. This version models local basin geometry and a fixed climatic stage.
+Seasonal runoff, evaporation through time and regional sediment transport remain
+outside this generator. Observational references include
+[NASA's Lake Tana photograph](https://science.nasa.gov/earth/earth-observatory/lake-tana-and-the-ethiopian-highlands-148549/)
+and [Lake Chad imagery](https://science.nasa.gov/earth/earth-observatory/lake-chads-water-wetlands-and-dunes-154407/).
 
 The same sampler returns bed elevation, water elevation, temperature and moisture.
 Chunk columns, landing queries and distant/orbital presentation

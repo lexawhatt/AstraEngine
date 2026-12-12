@@ -127,7 +127,19 @@ public final class RiparianClimateGameTests {
     @GameTest(templateNamespace = "astraengine_verify", template = "empty", timeoutTicks = 400)
     public static void oxbowContainsFreshwaterAboveItsNativeBed(GameTestHelper helper) {
         var position = new GeographicPosition(Math.toRadians(14.4232475), Math.toRadians(-42.9300194), 271.8718);
-        var chart = EarthChart.owner(position, 5).orElseThrow();
+        checkLakeColumn(helper, position);
+        helper.succeed();
+    }
+
+    @GameTest(templateNamespace = "astraengine_verify", template = "empty", timeoutTicks = 400)
+    public static void spillAndClosedBasinsRetainTheirNativeWaterAndBiome(GameTestHelper helper) {
+        checkLakeColumn(helper, new GeographicPosition(Math.toRadians(17.13590837), Math.toRadians(15.66329601), 340));
+        checkLakeColumn(helper, new GeographicPosition(Math.toRadians(25.07400044), Math.toRadians(15.66679181), 362));
+        helper.succeed();
+    }
+
+    private static void checkLakeColumn(GameTestHelper helper, GeographicPosition position) {
+        var chart = EarthChart.owner(position, ContinentalTerrain.CURRENT_VERSION).orElseThrow();
         var point = chart.resolve(position).orElseThrow();
         int x = (int) Math.floor(point.x()), z = (int) Math.floor(point.z());
         var level = helper.getLevel();
@@ -136,7 +148,7 @@ public final class RiparianClimateGameTests {
         var generator = (EarthChunkGenerator) ChunkGenerator.CODEC.parse(
                 RegistryOps.create(JsonOps.INSTANCE, level.registryAccess()), resource.get("generator")).getOrThrow();
         var sample = generator.terrain().sample(chart.normal(x + .5, z + .5));
-        helper.assertTrue(sample.lake() && !sample.river(), "The saved preset lost its oxbow");
+        helper.assertTrue(sample.lake() && !sample.river(), "The saved preset lost its inland lake");
         var chunk = new ProtoChunk(new ChunkPos(Math.floorDiv(x, 16), Math.floorDiv(z, 16)), UpgradeData.EMPTY,
                 LevelHeightAccessor.create(EarthChart.MIN_Y, EarthChart.HEIGHT),
                 level.registryAccess().registryOrThrow(Registries.BIOME), null);
@@ -146,14 +158,13 @@ public final class RiparianClimateGameTests {
         int bed = (int) Math.floor(sample.heightMeters()) - chart.altitudeOriginMeters();
         int water = (int) Math.floor(sample.waterMeters()) - chart.altitudeOriginMeters();
         helper.assertTrue(bed < water && chunk.getBlockState(new BlockPos(x, bed - 1, z)).isSolid(),
-                "Oxbow lost its solid lakebed");
+                "Lake lost its solid lakebed");
         for (int y = bed; y < water; y++) {
-            helper.assertTrue(chunk.getBlockState(new BlockPos(x, y, z)).is(Blocks.WATER), "Oxbow water column is incomplete");
+            helper.assertTrue(chunk.getBlockState(new BlockPos(x, y, z)).is(Blocks.WATER), "Lake water column is incomplete");
         }
-        helper.assertTrue(chunk.getBlockState(new BlockPos(x, water, z)).isAir(), "Oxbow overflowed its banks");
+        helper.assertTrue(chunk.getBlockState(new BlockPos(x, water, z)).isAir(), "Lake overflowed its banks");
         helper.assertTrue(chunk.getNoiseBiome(Math.floorDiv(x, 4), Math.floorDiv(bed, 4), Math.floorDiv(z, 4))
-                .is(net.minecraft.world.level.biome.Biomes.RIVER), "Oxbow lost its freshwater biome");
-        helper.succeed();
+                .is(net.minecraft.world.level.biome.Biomes.RIVER), "Lake lost its freshwater biome");
     }
 
     private static JsonObject preset(GameTestHelper helper) {

@@ -21,7 +21,7 @@ Unknown versions, conflicting identities, unreadable existing manifests and miss
 
 `SolidPlanetTerrain` samples a body-fixed unit direction. Host columns, globe height/color maps and nearby landscape meshes call that same field. Poles and face boundaries do not choose separate terrain seeds.
 
-New Astra Earth worlds select continental terrain v5. Its river network uses the v4 regional drainage graph,
+New Astra Earth worlds select continental terrain v6. Its river network uses the v4 regional drainage graph,
 joining its nodes with cubic Hermite curves. Main tributaries and outgoing channels share geographic
 tangent directions at confluences. Water levels are prepared against the curved route and decrease
 toward ocean outlets. Overlapping tributaries share a bounded hydraulic head, so changing the nearest
@@ -44,6 +44,12 @@ surface materials. The same geographic query supplies nearby and orbital rendere
 than the sampling footprint may disappear at a distance. Existing v4 saves keep their original
 terrain, including around newly generated chunks. This generation stage models standing water
 at world creation. It has no seasonal flooding, sediment transport or changing river courses.
+
+Version six fills selected inland depressions against their surveyed spill elevations.
+The wet stage connects the lake to a regional river. When local climate holds the
+stage below the sill, the basin has no active outlet. Stored v5 worlds retain their
+original heights, moisture and oxbows. The
+[Earth generator contract](EARTH_WORLD.md) describes the catchment survey and limits.
 
 The v4 revision passes model checks over every regional branch and independent curve
 projection/bound tests. A fresh seven-view native check confirms the canonical river bed/water in actual

@@ -28,17 +28,9 @@ public record EarthChart(CubeFace face, int band, int terrainVersion) implements
     public static final List<EarthChart> ALL = Stream.of(CubeFace.values()).flatMap(face ->
             IntStream.rangeClosed(MIN_BAND, PRESET_MAX_BAND).mapToObj(band -> new EarthChart(face, band))).toList();
 
-    private static final List<EarthChart> SECOND_GENERATION = ALL.stream()
-            .map(value -> new EarthChart(value.face(), value.band(), 2)).toList();
-
-    private static final List<EarthChart> THIRD_GENERATION = ALL.stream()
-            .map(value -> new EarthChart(value.face(), value.band(), 3)).toList();
-
-    private static final List<EarthChart> FOURTH_GENERATION = ALL.stream()
-            .map(value -> new EarthChart(value.face(), value.band(), 4)).toList();
-
-    private static final List<EarthChart> FIFTH_GENERATION = ALL.stream()
-            .map(value -> new EarthChart(value.face(), value.band(), 5)).toList();
+    private static final List<List<EarthChart>> GENERATIONS = IntStream.rangeClosed(1, ContinentalTerrain.CURRENT_VERSION)
+            .mapToObj(version -> version == 1 ? ALL : ALL.stream()
+                    .map(chart -> new EarthChart(chart.face(), chart.band(), version)).toList()).toList();
 
     // Immutable identities only. Per-frame dimension lookup must not construct every possible chart and path.
     private static final List<Map<String, EarthChart>> DIMENSIONS = IntStream.rangeClosed(1, ContinentalTerrain.CURRENT_VERSION)
@@ -51,10 +43,8 @@ public record EarthChart(CubeFace face, int band, int terrainVersion) implements
 
     /** Complete storage coverage for one supported saved terrain version. */
     public static List<EarthChart> all(int terrainVersion) {
-        if (terrainVersion == ContinentalTerrain.VERSION) { return ALL; }
         ContinentalTerrain.requireVersion(terrainVersion);
-        return terrainVersion == 2 ? SECOND_GENERATION : terrainVersion == 3 ? THIRD_GENERATION
-                : terrainVersion == 4 ? FOURTH_GENERATION : FIFTH_GENERATION;
+        return GENERATIONS.get(terrainVersion - 1);
     }
 
     public EarthChart {
